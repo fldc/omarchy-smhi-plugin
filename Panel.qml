@@ -140,8 +140,8 @@ Panel {
   readonly property string reportGust: current && current.windGustMs !== null
     ? Model.formatWind(current.windGustMs, useImperial, Commons.I18n.formatNumber) : ""
   readonly property string reportHumidity: current && current.humidity !== "" ? (displayNumber(current.humidity) + "%") : ""
-  readonly property string reportPrecip: current && current.precipitationMm !== null
-    ? Model.formatPrecipitation(current.precipitationMm, Commons.I18n.formatNumber) : ""
+  readonly property string reportPrecip: current && current.precipitationRateMmH !== null
+    ? Model.formatPrecipitation(current.precipitationRateMmH, Commons.I18n.formatNumber) : ""
   readonly property string reportCondition: {
     if (!current) return ""
     var key = Model.conditionKeyForSmhiCode(current.symbolCode)

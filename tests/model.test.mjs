@@ -129,6 +129,26 @@ test("all 27 SMHI symbol_code values map to icons and have en + sv translations"
   }
 })
 
+test("parseSmhiReport normalizes precipitation_amount_mean by intervalParametersStartTime", () => {
+  const parsed = Model.parseSmhiReport({
+    createdTime: "2026-11-28T16:14:29Z",
+    geometry: { type: "Point", coordinates: [15.12365, 58.32595] },
+    timeSeries: [
+      {
+        time: "2026-12-08T18:00:00Z",
+        intervalParametersStartTime: "2026-12-08T12:00:00Z",
+        data: { air_temperature: 1.0, precipitation_amount_mean: 3.0, symbol_code: 19 }
+      }
+    ]
+  })
+  assert.ok(parsed)
+  assert.equal(parsed.entries[0].intervalHours, 6)
+  assert.equal(parsed.entries[0].precipitation_rate_mm_h, 0.5)
+  const cur = Model.smhiCurrentCondition(parsed, new Date("2026-12-08T18:00:00Z"), 58.32595, 15.12365)
+  assert.equal(cur.precipitationRateMmH, 0.5)
+  assert.equal(Model.formatPrecipitation(cur.precipitationRateMmH), "0.5 mm/h")
+})
+
 test("UI safety: neutralizes markup-shaped inputs, control characters, and bounds sizes", () => {
   const loc = Model.parseLocationFile(JSON.stringify({
     name: '<img src="https://example.invalid/x">Stockholm\n\r\t',

@@ -183,12 +183,22 @@ function parseSmhiReport(raw) {
       var pmean = cleanNumber(d.precipitation_amount_mean)
       if (pmean !== null && pmean < 0) pmean = null
 
+      var intervalHours = 1
+      if (typeof row.intervalParametersStartTime === "string") {
+        var startMs = Date.parse(row.intervalParametersStartTime)
+        if (isFinite(startMs) && ms > startMs) {
+          var hours = (ms - startMs) / 3600000
+          if (hours >= 0.25 && hours <= 48) intervalHours = hours
+        }
+      }
+
       var pop = cleanNumber(d.probability_of_precipitation)
       if (pop !== null && (pop < 0 || pop > 100)) pop = null
 
       entries.push({
         time: row.time,
         timestampMs: ms,
+        intervalHours: intervalHours,
         air_temperature: tempC,
         wind_speed: ws,
         wind_speed_of_gust: gust,
@@ -196,6 +206,7 @@ function parseSmhiReport(raw) {
         relative_humidity: rh,
         air_pressure_at_mean_sea_level: msl,
         precipitation_amount_mean: pmean,
+        precipitation_rate_mm_h: pmean !== null ? pmean / intervalHours : null,
         probability_of_precipitation: pop,
         symbol_code: symbolCode
       })
@@ -422,6 +433,7 @@ function smhiCurrentCondition(parsedReport, nowDate, latitude, longitude) {
     humidity: best.relative_humidity !== null ? roundedTemp(best.relative_humidity) : "",
     pressureHpa: best.air_pressure_at_mean_sea_level !== null ? roundedTemp(best.air_pressure_at_mean_sea_level) : "",
     precipitationMm: best.precipitation_amount_mean,
+    precipitationRateMmH: best.precipitation_rate_mm_h,
     precipProbPct: best.probability_of_precipitation,
     symbolCode: best.symbol_code,
     isNight: night
