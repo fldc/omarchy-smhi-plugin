@@ -10,6 +10,12 @@ Column {
   required property var strings
   property alias locationField: locationField
 
+  function formatPlaceholder(key, value) {
+    if (!value) return ""
+    var tpl = strings.t(key)
+    return tpl.indexOf("%1") !== -1 ? tpl.arg(value) : ""
+  }
+
   spacing: Style.space(14)
 
   // ---- Hero row: big icon + temp + condition on the left; location and stats stacked on the right.
@@ -300,7 +306,9 @@ Column {
 
   Text {
     visible: !panelRoot.current
+    width: parent.width - Style.space(16)
     leftPadding: Style.space(16)
+    wrapMode: Text.WordWrap
     text: panelRoot.errorKey !== "" ? strings.t(panelRoot.errorKey) : strings.t("fetching")
     textFormat: Text.PlainText
     color: Qt.darker(panelRoot.fgColor, 1.5)
@@ -397,8 +405,8 @@ Column {
 
       Text {
         textFormat: Text.PlainText
-        visible: panelRoot.reportGust !== ""
-        text: strings.t("gust").arg(panelRoot.reportGust)
+        visible: text !== ""
+        text: cardContent.formatPlaceholder("gust", panelRoot.reportGust)
         color: Qt.darker(panelRoot.fgColor, 1.6)
         font.family: panelRoot.uiFont
         font.pixelSize: Style.font.caption
@@ -406,8 +414,8 @@ Column {
 
       Text {
         textFormat: Text.PlainText
-        visible: panelRoot.reportPrecip !== ""
-        text: strings.t("precip").arg(panelRoot.reportPrecip)
+        visible: text !== ""
+        text: cardContent.formatPlaceholder("precip", panelRoot.reportPrecip)
         color: Qt.darker(panelRoot.fgColor, 1.6)
         font.family: panelRoot.uiFont
         font.pixelSize: Style.font.caption
@@ -418,7 +426,7 @@ Column {
       anchors.right: parent.right
       anchors.rightMargin: Style.space(20)
       textFormat: Text.PlainText
-      text: panelRoot.reportUpdated !== "" ? strings.t("sourceUpdated").arg(panelRoot.reportUpdated) : "SMHI SNOW1g"
+      text: cardContent.formatPlaceholder("sourceUpdated", panelRoot.reportUpdated) || "SMHI SNOW1g"
       color: Qt.darker(panelRoot.fgColor, 1.6)
       font.family: panelRoot.uiFont
       font.pixelSize: Style.font.caption
