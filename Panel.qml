@@ -82,9 +82,11 @@ Panel {
   onLocationKeyChanged: {
     if (savingLocation) savingLocationQueryStarted = true
     smhiRetries = 0
+    smhiRetryTimer.stop()
+    smhiFetchGen++
     smhiProc.running = false
     if (hasCoordinates) {
-      Qt.callLater(refresh)
+      Qt.callLater(function() { refresh(true) })
     } else if (locationState.name !== "") {
       // Hand-edited weather.json with only a name: resolve coordinates via geocoding.
       resolveNamedLocation(locationState.name)
@@ -107,6 +109,8 @@ Panel {
   }
 
   property int smhiRetries: 0
+  property int smhiFetchGen: 0
+  property int smhiActiveGen: 0
 
   // Click-to-edit state for the location label.
   property bool editingLocation: false
@@ -186,25 +190,28 @@ Panel {
     notifyProc.running = true
   }
 
-  function refresh() {
+  function refresh(force) {
     root.now = new Date()
     smhiRetries = 0
+    smhiRetryTimer.stop()
     if (detectingLocation && !hasCoordinates) return
     if (!hasCoordinates) {
       if (autoLocation) detectLocation()
       else if (locationState.name !== "") resolveNamedLocation(locationState.name)
       return
     }
-    fetchSmhi()
+    fetchSmhi(force === true)
   }
 
-  function fetchSmhi() {
+  function fetchSmhi(force) {
     var url = Model.smhiForecastUrl(locationState.latitude, locationState.longitude)
     if (!url) return
+    if (smhiProc.running && !force) return
     errorKey = ""
     fetchInFlight = true
-    smhiProc.running = false
-    smhiProc.command = [
+    smhiFetchGen++
+    var gen = smhiFetchGen
+    var cmd = [
       "curl", "-sS",
       "--max-time", "10",
       "--max-filesize", "524288",
@@ -212,7 +219,21 @@ Panel {
       "-w", "\n%{http_code}",
       url
     ]
-    smhiProc.running = true
+    if (smhiProc.running) {
+      // Stop the in-flight request while smhiActiveGen still holds the old
+      // generation so its closing stream is ignored, then start on next tick.
+      smhiProc.running = false
+      Qt.callLater(function() {
+        if (gen !== root.smhiFetchGen) return
+        root.smhiActiveGen = gen
+        smhiProc.command = cmd
+        smhiProc.running = true
+      })
+    } else {
+      smhiActiveGen = gen
+      smhiProc.command = cmd
+      smhiProc.running = true
+    }
   }
 
   function detectLocation() {
@@ -353,6 +374,7 @@ Panel {
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
+        if (root.smhiActiveGen !== root.smhiFetchGen) return
         root.fetchInFlight = false
         var response = Model.splitCurlResponse(text)
         if (response.status === 404 || response.status === 400) {
@@ -436,8 +458,9 @@ Panel {
       if (!root.savingLocationQueryStarted) {
         root.savingLocationQueryStarted = true
         root.smhiRetries = 0
+        root.smhiFetchGen++
         smhiProc.running = false
-        Qt.callLater(root.refresh)
+        Qt.callLater(function() { root.refresh(true) })
       }
     }
   }
