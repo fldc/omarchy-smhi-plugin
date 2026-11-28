@@ -18,6 +18,49 @@
     "description": "Weather pill and forecast panel powered by SMHI SNOW1g",
     "category": "Info",
     "allowMultiple": false,
-    "defaultSection": "centerEnd"
+    "defaultSection": "centerEnd",
+    "defaults": {
+      "showTemperature": false,
+      "autoRefresh": true,
+      "refreshMinutes": 15,
+      "unit": "metric"
+    },
+    "schema": [
+      {
+        "key": "showTemperature",
+        "type": "boolean",
+        "label": "Show temperature in bar",
+        "description": "Display the rounded temperature next to the weather icon on horizontal bars.",
+        "defaultValue": false
+      },
+      {
+        "key": "autoRefresh",
+        "type": "boolean",
+        "label": "Automatic refresh",
+        "description": "Periodically refresh the SMHI SNOW1g forecast in the background.",
+        "defaultValue": true
+      },
+      {
+        "key": "refreshMinutes",
+        "type": "integer",
+        "label": "Refresh interval (minutes)",
+        "description": "Minutes between background forecast fetches from SMHI.",
+        "min": 5,
+        "max": 180,
+        "step": 5,
+        "defaultValue": 15
+      },
+      {
+        "key": "unit",
+        "type": "enum",
+        "label": "Units",
+        "description": "Temperature and wind speed units (metric uses °C and m/s; imperial uses °F and mph).",
+        "options": [
+          "metric",
+          "imperial"
+        ],
+        "defaultValue": "metric"
+      }
+    ]
   }
 }
