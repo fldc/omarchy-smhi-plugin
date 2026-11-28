@@ -29,6 +29,7 @@ Panel {
 
   function open() {
     openedFromHotkey = false
+    root.now = new Date()
     root.controller.show()
     locationFile.reload()
     root.refresh()
@@ -36,6 +37,7 @@ Panel {
 
   function openFromHotkey() {
     openedFromHotkey = true
+    root.now = new Date()
     root.controller.show()
     locationFile.reload()
     root.refresh()
@@ -59,6 +61,7 @@ Panel {
 
   // Parsed SMHI SNOW1g v1 report. Kept on transient failure so stale data stays visible.
   property var smhiReport: null
+  property var now: new Date()
   property string errorKey: ""
   property bool fetchInFlight: false
 
@@ -121,8 +124,8 @@ Panel {
   readonly property bool autoRefresh: setting("autoRefresh", true) !== false
   readonly property int refreshMinutes: Math.max(5, Math.min(180, parseInt(setting("refreshMinutes", 15), 10) || 15))
 
-  readonly property var current: Model.smhiCurrentCondition(smhiReport, new Date(), locationState.latitude, locationState.longitude)
-  readonly property var forecastDays: Model.smhiForecastDays(smhiReport, Model.localDateKey(new Date()), 3)
+  readonly property var current: Model.smhiCurrentCondition(smhiReport, root.now, locationState.latitude, locationState.longitude)
+  readonly property var forecastDays: Model.smhiForecastDays(smhiReport, Model.localDateKey(root.now), 3)
 
   readonly property string reportLocation: configuredLocation || (autoLocation ? detectedLocationState.name : "")
   readonly property string reportTempNum: current ? displayNumber(useImperial ? current.tempFRounded : current.tempCRounded) : ""
@@ -184,6 +187,7 @@ Panel {
   }
 
   function refresh() {
+    root.now = new Date()
     smhiRetries = 0
     if (detectingLocation && !hasCoordinates) return
     if (!hasCoordinates) {
@@ -369,8 +373,9 @@ Panel {
           return
         }
         root.errorKey = ""
+        root.now = new Date()
         root.smhiReport = parsed
-        var cur = Model.smhiCurrentCondition(parsed, new Date(), root.locationState.latitude, root.locationState.longitude)
+        var cur = Model.smhiCurrentCondition(parsed, root.now, root.locationState.latitude, root.locationState.longitude)
         root.label = Model.currentIcon(cur, root.label || "")
         root.smhiRetries = 0
         root.finishSavingLocation()
