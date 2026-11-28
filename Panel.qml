@@ -1,7 +1,6 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import Quickshell.Networking
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
@@ -22,6 +21,41 @@ Panel {
   readonly property string uiFont: root.bar ? root.bar.fontFamily : Style.font.family
   readonly property string userAgent: "omarchy-smhi-weather/1.0 (+https://github.com/omacom/omarchy)"
 
+  // Prefer the shell-managed shared service so multi-monitor setups poll SMHI
+  // once and stay in sync. Fall back to a local instance in standalone previews.
+  readonly property var sharedService: root.bar && root.bar.shell && typeof root.bar.shell.serviceFor === "function"
+    ? root.bar.shell.serviceFor("fredrik.smhi-weather")
+    : null
+
+  Loader {
+    id: localServiceLoader
+    active: !root.sharedService
+    source: Qt.resolvedUrl("Service.qml")
+    onLoaded: root.syncServiceSettings()
+  }
+
+  readonly property var service: root.sharedService || localServiceLoader.item
+
+  readonly property bool useImperial: Model.shouldUseImperial(setting("unit", ""), Qt.locale().name)
+  readonly property bool autoRefresh: setting("autoRefresh", true) !== false
+  readonly property int refreshMinutes: Math.max(5, Math.min(180, parseInt(setting("refreshMinutes", 15), 10) || 15))
+
+  function syncServiceSettings() {
+    if (service && typeof service.configure === "function")
+      service.configure(root.autoRefresh, root.refreshMinutes)
+  }
+
+  onServiceChanged: syncServiceSettings()
+  onAutoRefreshChanged: syncServiceSettings()
+  onRefreshMinutesChanged: syncServiceSettings()
+
+  Connections {
+    target: root.service
+    function onLocationSaveFinished() {
+      if (root.editingLocation) root.cancelEditingLocation()
+    }
+  }
+
   Commons.Translations {
     id: strings
     directory: Qt.resolvedUrl("i18n")
@@ -29,18 +63,22 @@ Panel {
 
   function open() {
     openedFromHotkey = false
-    root.now = new Date()
+    if (service) service.touchNow()
     root.controller.show()
-    locationFile.reload()
-    root.refresh()
+    if (service) {
+      service.reloadLocation()
+      service.refresh(false)
+    }
   }
 
   function openFromHotkey() {
     openedFromHotkey = true
-    root.now = new Date()
+    if (service) service.touchNow()
     root.controller.show()
-    locationFile.reload()
-    root.refresh()
+    if (service) {
+      service.reloadLocation()
+      service.refresh(false)
+    }
   }
 
   function close() {
@@ -59,79 +97,25 @@ Panel {
     return false
   }
 
-  // Parsed SMHI SNOW1g v1 report. Kept on transient failure so stale data stays visible.
-  property var smhiReport: null
-  property var now: new Date()
-  property string errorKey: ""
-  property bool fetchInFlight: false
-
-  // Configured location, read from weather.json (shared with omarchy-weather-location).
-  property var configuredLocationState: ({ name: "", latitude: null, longitude: null })
-  readonly property string configuredLocation: configuredLocationState.name
-
-  // Auto-detected location from geo.omarchy.org when weather.json is unset.
-  property var detectedLocationState: ({ name: "", latitude: null, longitude: null })
-  property bool detectingLocation: false
-  readonly property bool autoLocation: Model.isAutoLocation(configuredLocationState)
-  onAutoLocationChanged: if (autoLocation) detectLocation()
-
-  readonly property var locationState: Model.effectiveLocation(configuredLocationState, detectedLocationState)
-  readonly property bool hasCoordinates: Model.hasValidCoordinates(locationState)
-  readonly property string locationKey: Model.locationKey(locationState)
-
-  onLocationKeyChanged: {
-    if (savingLocation) savingLocationQueryStarted = true
-    smhiRetries = 0
-    smhiRetryTimer.stop()
-    smhiFetchGen++
-    smhiProc.running = false
-    if (hasCoordinates) {
-      Qt.callLater(function() { refresh(true) })
-    } else if (locationState.name !== "") {
-      // Hand-edited weather.json with only a name: resolve coordinates via geocoding.
-      resolveNamedLocation(locationState.name)
-    }
+  function refresh(force) {
+    if (service) service.refresh(force === true)
   }
 
-  property FileView locationFile: FileView {
-    path: Quickshell.env("HOME") + "/.local/state/omarchy/settings/weather.json"
-    watchChanges: true
-    printErrors: false
-    onFileChanged: reload()
-    onLoaded: root.configuredLocationState = Model.parseLocationFile(text())
-    onLoadFailed: root.configuredLocationState = Model.parseLocationFile("")
-  }
-
-  Timer {
-    interval: 1500
-    running: true
-    onTriggered: locationFile.reload()
-  }
-
-  property int smhiRetries: 0
-  property int smhiFetchGen: 0
-  property int smhiActiveGen: 0
-
-  // Click-to-edit state for the location label.
+  // Click-to-edit state for the location label (per-panel UI state).
   property bool editingLocation: false
-  property bool savingLocation: false
-  property bool savingLocationQueryStarted: false
+  readonly property bool savingLocation: service ? service.savingLocation : false
   property var locationSuggestions: []
   property int suggestionIndex: 0
   property string geocodePendingQuery: ""
   property string geocodeActiveQuery: ""
 
-  // Shared hero/bar icon state, updated with each successful SMHI SNOW1g response.
-  property string label: ""
+  readonly property string label: service ? service.label : ""
+  readonly property string errorKey: service ? service.errorKey : ""
+  readonly property string configuredLocation: service ? service.configuredLocation : ""
+  readonly property var current: service ? service.current : null
+  readonly property var forecastDays: service ? service.forecastDays : []
 
-  readonly property bool useImperial: Model.shouldUseImperial(setting("unit", ""), Qt.locale().name)
-  readonly property bool autoRefresh: setting("autoRefresh", true) !== false
-  readonly property int refreshMinutes: Math.max(5, Math.min(180, parseInt(setting("refreshMinutes", 15), 10) || 15))
-
-  readonly property var current: Model.smhiCurrentCondition(smhiReport, root.now, locationState.latitude, locationState.longitude)
-  readonly property var forecastDays: Model.smhiForecastDays(smhiReport, Model.localDateKey(root.now), 3)
-
-  readonly property string reportLocation: configuredLocation || (autoLocation ? detectedLocationState.name : "")
+  readonly property string reportLocation: service ? service.reportLocation : ""
   readonly property string reportTempNum: current ? displayNumber(useImperial ? current.tempFRounded : current.tempCRounded) : ""
   readonly property string tempUnit: "°" + (useImperial ? "F" : "C")
   readonly property string barTempLabel: reportTempNum !== "" ? (reportTempNum + "°") : ""
@@ -147,7 +131,7 @@ Panel {
     var key = Model.conditionKeyForSmhiCode(current.symbolCode)
     return key ? strings.t(key) : ""
   }
-  readonly property string reportUpdated: smhiReport ? Model.localTimeHHMM(smhiReport.createdTime) : ""
+  readonly property string reportUpdated: service ? service.reportUpdated : ""
 
   function displayNumber(value) {
     if (value === undefined || value === null || value === "") return ""
@@ -190,80 +174,6 @@ Panel {
     notifyProc.running = true
   }
 
-  function refresh(force) {
-    root.now = new Date()
-    smhiRetries = 0
-    smhiRetryTimer.stop()
-    if (detectingLocation && !hasCoordinates) return
-    if (!hasCoordinates) {
-      if (autoLocation) detectLocation()
-      else if (locationState.name !== "") resolveNamedLocation(locationState.name)
-      return
-    }
-    fetchSmhi(force === true)
-  }
-
-  function fetchSmhi(force) {
-    var url = Model.smhiForecastUrl(locationState.latitude, locationState.longitude)
-    if (!url) return
-    if (smhiProc.running && !force) return
-    errorKey = ""
-    fetchInFlight = true
-    smhiFetchGen++
-    var gen = smhiFetchGen
-    var cmd = [
-      "curl", "-sS",
-      "--max-time", "10",
-      "--max-filesize", "524288",
-      "-A", root.userAgent,
-      "-w", "\n%{http_code}",
-      url
-    ]
-    if (smhiProc.running) {
-      // Stop the in-flight request while smhiActiveGen still holds the old
-      // generation so its closing stream is ignored, then start on next tick.
-      smhiProc.running = false
-      Qt.callLater(function() {
-        if (gen !== root.smhiFetchGen) return
-        root.smhiActiveGen = gen
-        smhiProc.command = cmd
-        smhiProc.running = true
-      })
-    } else {
-      smhiActiveGen = gen
-      smhiProc.command = cmd
-      smhiProc.running = true
-    }
-  }
-
-  function detectLocation() {
-    if (locationProc.running) return
-    detectingLocation = true
-    locationProc.running = true
-  }
-
-  function resolveNamedLocation(name) {
-    var query = Model.sanitizeText(name, 80)
-    if (query.length < 2 || namedResolveProc.running) return
-    namedResolveProc.command = [
-      "curl", "-fsS",
-      "--max-time", "5",
-      "--max-filesize", "65536",
-      "-A", root.userAgent,
-      "https://geocoding-api.open-meteo.com/v1/search?name=" + encodeURIComponent(query) + "&count=1&language=en&format=json"
-    ]
-    namedResolveProc.running = true
-  }
-
-  function scheduleSmhiRetry() {
-    if (smhiRetries >= 3) {
-      if (!smhiReport) errorKey = "error.unavailable"
-      return
-    }
-    smhiRetries++
-    smhiRetryTimer.restart()
-  }
-
   // ---- Location editing ----
   function locationInput() {
     return panel.loadedContent ? panel.loadedContent.locationField : null
@@ -271,8 +181,6 @@ Panel {
 
   function startEditingLocation() {
     editingLocation = true
-    savingLocation = false
-    savingLocationQueryStarted = false
     locationSuggestions = []
     suggestionIndex = 0
     Qt.callLater(function() {
@@ -286,8 +194,6 @@ Panel {
 
   function cancelEditingLocation() {
     editingLocation = false
-    savingLocation = false
-    savingLocationQueryStarted = false
     locationSuggestions = []
     geocodeDebounce.stop()
     Qt.callLater(function() { if (panel.loadedContent) panel.loadedContent.forceActiveFocus() })
@@ -301,45 +207,17 @@ Panel {
       clearLocation()
       return
     }
-    savingLocation = true
-    savingLocationQueryStarted = false
-    configuredLocationState = {
-      name: location.name,
-      latitude: location.latitude,
-      longitude: location.longitude
-    }
-    persistLocation(location.name, location.latitude, location.longitude)
+    if (service) service.setLocation(location.name, location.latitude, location.longitude)
   }
 
   function clearLocation() {
-    persistLocation("", null, null)
+    if (service) service.clearLocation()
     cancelEditingLocation()
   }
 
   function pickSuggestion(suggestion) {
     if (!suggestion) return
-    savingLocation = true
-    savingLocationQueryStarted = false
-    configuredLocationState = {
-      name: suggestion.name,
-      latitude: suggestion.latitude,
-      longitude: suggestion.longitude
-    }
-    persistLocation(suggestion.name, suggestion.latitude, suggestion.longitude)
-  }
-
-  function finishSavingLocation() {
-    if (savingLocation && savingLocationQueryStarted) cancelEditingLocation()
-  }
-
-  function persistLocation(name, latitude, longitude) {
-    if (name && latitude !== null && longitude !== null)
-      locationSaveProc.command = ["omarchy-weather-location", "--set", name, latitude + "," + longitude]
-    else if (name)
-      locationSaveProc.command = ["omarchy-weather-location", "--set", name]
-    else
-      locationSaveProc.command = ["omarchy-weather-location", "--clear"]
-    locationSaveProc.running = true
+    if (service) service.setLocation(suggestion.name, suggestion.latitude, suggestion.longitude)
   }
 
   function restartGeocodeDebounce() {
@@ -370,69 +248,6 @@ Panel {
   }
 
   Process {
-    id: smhiProc
-    stdout: StdioCollector {
-      waitForEnd: true
-      onStreamFinished: {
-        if (root.smhiActiveGen !== root.smhiFetchGen) return
-        root.fetchInFlight = false
-        var response = Model.splitCurlResponse(text)
-        if (response.status === 404 || response.status === 400) {
-          root.smhiReport = null
-          root.errorKey = "error.outOfCoverage"
-          root.smhiRetries = 0
-          if (root.label === "") root.label = ""
-          root.finishSavingLocation()
-          return
-        }
-        if (response.status < 200 || response.status >= 300 || !response.body) {
-          root.scheduleSmhiRetry()
-          return
-        }
-        var parsed = Model.parseSmhiReport(response.body)
-        if (!parsed) {
-          root.scheduleSmhiRetry()
-          return
-        }
-        root.errorKey = ""
-        root.now = new Date()
-        root.smhiReport = parsed
-        var cur = Model.smhiCurrentCondition(parsed, root.now, root.locationState.latitude, root.locationState.longitude)
-        root.label = Model.currentIcon(cur, root.label || "")
-        root.smhiRetries = 0
-        root.finishSavingLocation()
-      }
-    }
-  }
-
-  Timer {
-    id: smhiRetryTimer
-    interval: 2500
-    onTriggered: root.fetchSmhi()
-  }
-
-  Process {
-    id: namedResolveProc
-    stdout: StdioCollector {
-      waitForEnd: true
-      onStreamFinished: {
-        var matches = Model.parseGeocodingResults(text)
-        if (matches.length > 0) {
-          var first = matches[0]
-          root.configuredLocationState = {
-            name: root.configuredLocation || first.name,
-            latitude: first.latitude,
-            longitude: first.longitude
-          }
-        } else {
-          root.errorKey = "error.unavailable"
-          root.finishSavingLocation()
-        }
-      }
-    }
-  }
-
-  Process {
     id: geocodeProc
     stdout: StdioCollector {
       waitForEnd: true
@@ -451,54 +266,7 @@ Panel {
   }
 
   Process {
-    id: locationSaveProc
-    onExited: function(exitCode) {
-      if (exitCode !== 0 || !root.savingLocation) return
-      locationFile.reload()
-      if (!root.savingLocationQueryStarted) {
-        root.savingLocationQueryStarted = true
-        root.smhiRetries = 0
-        root.smhiFetchGen++
-        smhiProc.running = false
-        Qt.callLater(function() { root.refresh(true) })
-      }
-    }
-  }
-
-  Process {
-    id: locationProc
-    command: ["curl", "-fsS", "--max-time", "4", "--max-filesize", "4096", "https://geo.omarchy.org/"]
-    stdout: StdioCollector {
-      waitForEnd: true
-      onStreamFinished: {
-        root.detectingLocation = false
-        var detected = Model.parseLocationFile(text)
-        var key = Model.locationKey(detected)
-        if (key !== "" && key !== root.locationKey)
-          root.detectedLocationState = detected
-        else if (root.hasCoordinates)
-          root.refresh()
-      }
-    }
-  }
-
-  Process {
     id: notifyProc
-  }
-
-  readonly property bool online: Networking.connectivity === NetworkConnectivity.Full
-  onOnlineChanged: if (online && autoRefresh) refreshTimer.restart()
-
-  Timer {
-    id: refreshTimer
-    interval: root.refreshMinutes * 60 * 1000
-    running: root.autoRefresh
-    repeat: true
-    triggeredOnStart: true
-    onTriggered: {
-      if (root.autoLocation) root.detectLocation()
-      root.refresh()
-    }
   }
 
   ShellIpc {
@@ -509,7 +277,7 @@ Panel {
     function show(): void { root.openFromHotkey() }
     function hide(): void { root.close() }
     function toggle(): void { root.toggle() }
-    function refresh(): void { root.refresh() }
+    function refresh(): void { root.refresh(true) }
     function edit(): void { root.openFromHotkey(); root.startEditingLocation() }
   }
 

@@ -6,9 +6,11 @@
   "author": "fredrik",
   "description": "Weather pill and forecast panel powered by SMHI's SNOW1g API",
   "kinds": [
+    "service",
     "bar-widget"
   ],
   "entryPoints": {
+    "service": "Service.qml",
     "barWidget": "BarWidget.qml"
   },
   "barWidget": {
