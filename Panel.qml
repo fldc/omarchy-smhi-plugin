@@ -57,7 +57,7 @@ Panel {
   }
 
   Commons.Translations {
-    id: strings
+    id: i18n
     directory: Qt.resolvedUrl("i18n")
   }
 
@@ -129,7 +129,7 @@ Panel {
   readonly property string reportCondition: {
     if (!current) return ""
     var key = Model.conditionKeyForSmhiCode(current.symbolCode)
-    return key ? strings.t(key) : ""
+    return key ? i18n.t(key) : ""
   }
   readonly property string reportUpdated: service ? service.reportUpdated : ""
 
@@ -159,18 +159,18 @@ Panel {
 
   function notifyCurrentWeather() {
     if (!current) {
-      notifyProc.command = ["omarchy-notification-send", strings.t("title"), strings.t("status.unavailable")]
+      notifyProc.command = ["omarchy-notification-send", i18n.t("title"), i18n.t("status.unavailable")]
       notifyProc.running = true
       return
     }
-    var loc = Model.sanitizeText(reportLocation || strings.t("title"), 60)
+    var loc = Model.sanitizeText(reportLocation || i18n.t("title"), 60)
     var temp = formatTemp(useImperial ? current.tempFRounded : current.tempCRounded)
-    var summary = strings.t("notification.body")
+    var summary = i18n.t("notification.body")
       .arg(loc)
       .arg(temp)
       .arg(reportWind)
     if (reportCondition !== "") summary = summary + " · " + reportCondition
-    notifyProc.command = ["omarchy-notification-send", strings.t("title"), summary]
+    notifyProc.command = ["omarchy-notification-send", i18n.t("title"), summary]
     notifyProc.running = true
   }
 
@@ -315,7 +315,7 @@ Panel {
           id: weatherColumn
           width: weatherScroll.width
           panelRoot: root
-          strings: strings
+          strings: i18n
         }
       }
     }
