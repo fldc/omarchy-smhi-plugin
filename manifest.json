@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "fredrik.smhi-weather",
+  "name": "SMHI Weather",
+  "version": "1.0.0",
+  "author": "fredrik",
+  "description": "Weather pill and forecast panel powered by SMHI's SNOW1g API",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "SMHI Weather",
+    "description": "Weather pill and forecast panel powered by SMHI SNOW1g",
+    "category": "Info",
+    "allowMultiple": false,
+    "defaultSection": "centerEnd"
+  }
+}
