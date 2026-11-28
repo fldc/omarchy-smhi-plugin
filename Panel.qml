@@ -36,9 +36,65 @@ Panel {
 
   readonly property var service: root.sharedService || localServiceLoader.item
 
-  readonly property bool useImperial: Model.shouldUseImperial(setting("unit", ""), Qt.locale().name)
-  readonly property bool autoRefresh: setting("autoRefresh", true) !== false
-  readonly property int refreshMinutes: Math.max(5, Math.min(180, parseInt(setting("refreshMinutes", 15), 10) || 15))
+  // Optimistic local overrides so toggles/chips react immediately while
+  // `omarchy-bar set` persists to shell.json and hot-reloads root.settings.
+  property var settingOverrides: ({})
+  property var pendingSettingWrites: []
+
+  function effectiveSetting(key, fallback) {
+    if (settingOverrides && key in settingOverrides) return settingOverrides[key]
+    return setting(key, fallback)
+  }
+
+  onSettingsChanged: {
+    // Drop overrides once shell.json catches up.
+    var next = ({})
+    var changed = false
+    for (var k in settingOverrides) {
+      if (setting(k, undefined) !== settingOverrides[k]) next[k] = settingOverrides[k]
+      else changed = true
+    }
+    if (changed) settingOverrides = next
+  }
+
+  readonly property bool showTemperature: effectiveSetting("showTemperature", false) === true
+  readonly property string unitSetting: Model.normalizedUnit(effectiveSetting("unit", "metric")) === "imperial" ? "imperial" : "metric"
+  readonly property bool useImperial: Model.shouldUseImperial(unitSetting, Qt.locale().name)
+  readonly property bool autoRefresh: effectiveSetting("autoRefresh", true) !== false
+  readonly property int refreshMinutes: Math.max(5, Math.min(180, parseInt(effectiveSetting("refreshMinutes", 15), 10) || 15))
+
+  function setBarSetting(key, value) {
+    var allowed = ["showTemperature", "autoRefresh", "refreshMinutes", "unit"]
+    if (allowed.indexOf(key) === -1) return
+
+    var nextOverrides = Object.assign({}, settingOverrides)
+    nextOverrides[key] = value
+    settingOverrides = nextOverrides
+
+    var queue = pendingSettingWrites.slice()
+    var replaced = false
+    for (var i = 0; i < queue.length; i++) {
+      if (queue[i].key === key) {
+        queue[i] = { key: key, value: value }
+        replaced = true
+        break
+      }
+    }
+    if (!replaced) queue.push({ key: key, value: value })
+    pendingSettingWrites = queue
+    flushNextSettingWrite()
+  }
+
+  function flushNextSettingWrite() {
+    if (settingSaveProc.running || pendingSettingWrites.length === 0) return
+    var next = pendingSettingWrites[0]
+    pendingSettingWrites = pendingSettingWrites.slice(1)
+    settingSaveProc.command = [
+      "omarchy-bar", "set", "fredrik.smhi-weather",
+      next.key, JSON.stringify(next.value), "--json"
+    ]
+    settingSaveProc.running = true
+  }
 
   function syncServiceSettings() {
     if (service && typeof service.configure === "function")
@@ -52,7 +108,9 @@ Panel {
   Connections {
     target: root.service
     function onLocationSaveFinished() {
-      if (root.editingLocation) root.cancelEditingLocation()
+      root.locationSuggestions = []
+      var field = root.locationInput()
+      if (field) field.text = root.configuredLocation
     }
   }
 
@@ -82,7 +140,7 @@ Panel {
   }
 
   function close() {
-    if (root.editingLocation) root.cancelEditingLocation()
+    if (root.settingsOpen) root.closeSettings()
     root.controller.hide()
   }
 
@@ -101,9 +159,10 @@ Panel {
     if (service) service.refresh(force === true)
   }
 
-  // Click-to-edit state for the location label (per-panel UI state).
-  property bool editingLocation: false
+  // Per-panel settings & location search UI state.
+  property bool settingsOpen: false
   readonly property bool savingLocation: service ? service.savingLocation : false
+  readonly property bool autoLocation: service ? service.autoLocation : true
   property var locationSuggestions: []
   property int suggestionIndex: 0
   property string geocodePendingQuery: ""
@@ -174,29 +233,41 @@ Panel {
     notifyProc.running = true
   }
 
-  // ---- Location editing ----
+  // ---- Settings & location editing ----
   function locationInput() {
     return panel.loadedContent ? panel.loadedContent.locationField : null
   }
 
-  function startEditingLocation() {
-    editingLocation = true
+  function openSettings(focusLocation) {
+    settingsOpen = true
     locationSuggestions = []
     suggestionIndex = 0
     Qt.callLater(function() {
       var locationField = root.locationInput()
       if (!locationField) return
       locationField.text = root.configuredLocation
-      locationField.selectAll()
-      locationField.forceActiveFocus()
+      if (focusLocation) {
+        locationField.selectAll()
+        locationField.forceActiveFocus()
+      }
     })
   }
 
-  function cancelEditingLocation() {
-    editingLocation = false
+  function closeSettings() {
+    settingsOpen = false
     locationSuggestions = []
     geocodeDebounce.stop()
     Qt.callLater(function() { if (panel.loadedContent) panel.loadedContent.forceActiveFocus() })
+  }
+
+  function toggleSettings() {
+    if (settingsOpen) closeSettings()
+    else openSettings(false)
+  }
+
+  function clearSuggestions() {
+    locationSuggestions = []
+    suggestionIndex = 0
   }
 
   function commitLocation() {
@@ -207,16 +278,22 @@ Panel {
       clearLocation()
       return
     }
+    locationSuggestions = []
     if (service) service.setLocation(location.name, location.latitude, location.longitude)
   }
 
   function clearLocation() {
+    locationSuggestions = []
+    var locationField = root.locationInput()
+    if (locationField) locationField.text = ""
     if (service) service.clearLocation()
-    cancelEditingLocation()
   }
 
   function pickSuggestion(suggestion) {
     if (!suggestion) return
+    locationSuggestions = []
+    var locationField = root.locationInput()
+    if (locationField) locationField.text = suggestion.name
     if (service) service.setLocation(suggestion.name, suggestion.latitude, suggestion.longitude)
   }
 
@@ -227,7 +304,7 @@ Panel {
   function requestGeocode() {
     var locationField = root.locationInput()
     var query = locationField ? locationField.text.trim() : ""
-    if (query.length < 2) {
+    if (query.length < 2 || query === root.configuredLocation) {
       locationSuggestions = []
       return
     }
@@ -252,7 +329,7 @@ Panel {
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
-        root.locationSuggestions = root.editingLocation ? Model.parseGeocodingResults(text) : []
+        root.locationSuggestions = root.settingsOpen ? Model.parseGeocodingResults(text) : []
         root.suggestionIndex = 0
         if (root.geocodePendingQuery !== root.geocodeActiveQuery) Qt.callLater(root.startGeocode)
       }
@@ -263,6 +340,11 @@ Panel {
     id: geocodeDebounce
     interval: 300
     onTriggered: root.requestGeocode()
+  }
+
+  Process {
+    id: settingSaveProc
+    onExited: Qt.callLater(root.flushNextSettingWrite)
   }
 
   Process {
@@ -278,7 +360,7 @@ Panel {
     function hide(): void { root.close() }
     function toggle(): void { root.toggle() }
     function refresh(): void { root.refresh(true) }
-    function edit(): void { root.openFromHotkey(); root.startEditingLocation() }
+    function edit(): void { root.openFromHotkey(); root.openSettings(true) }
   }
 
   KeyboardPanel {
@@ -294,12 +376,15 @@ Panel {
 
     content: PanelKeyCatcher {
       id: keyCatcher
-      property alias locationField: weatherColumn.locationField
+      readonly property var locationField: weatherColumn.locationField
       implicitHeight: weatherColumn.implicitHeight
       anchors.fill: parent
-      blocked: root.editingLocation
-      onReturnRequested: root.startEditingLocation()
-      onCloseRequested: root.close()
+      blocked: root.settingsOpen && locationField && locationField.activeFocus
+      onReturnRequested: if (!root.settingsOpen) root.openSettings(true)
+      onCloseRequested: {
+        if (root.settingsOpen) root.closeSettings()
+        else root.close()
+      }
       onTabRequested: function(direction) { root.switchPanel(direction) }
 
       Flickable {

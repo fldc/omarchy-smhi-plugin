@@ -10,7 +10,9 @@ BarWidget {
   property string label: ""
   property string tempLabel: ""
 
-  readonly property bool showTemperature: setting("showTemperature", false) === true
+  readonly property bool showTemperature: panelLoader.item
+    ? panelLoader.item.showTemperature
+    : (setting("showTemperature", false) === true)
   readonly property string activeIcon: root.label !== "" ? root.label : (panelLoader.item ? panelLoader.item.label : "")
   readonly property string activeTemp: root.vertical ? "" : (root.tempLabel !== "" ? root.tempLabel
     : (root.showTemperature && panelLoader.item ? panelLoader.item.barTempLabel : ""))
