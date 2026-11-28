@@ -12,8 +12,8 @@ BarWidget {
 
   readonly property bool showTemperature: setting("showTemperature", false) === true
   readonly property string activeIcon: root.label !== "" ? root.label : (panelLoader.item ? panelLoader.item.label : "")
-  readonly property string activeTemp: root.tempLabel !== "" ? root.tempLabel
-    : (root.showTemperature && panelLoader.item ? panelLoader.item.barTempLabel : "")
+  readonly property string activeTemp: root.vertical ? "" : (root.tempLabel !== "" ? root.tempLabel
+    : (root.showTemperature && panelLoader.item ? panelLoader.item.barTempLabel : ""))
 
   function injectPanel() {
     var target = panelLoader.item
@@ -67,14 +67,24 @@ BarWidget {
     }
   }
 
+  TextMetrics {
+    id: tempMetrics
+    font.family: button.fontFamily
+    font.pixelSize: button.fontSize
+    text: root.activeTemp
+  }
+
   BarIconButton {
     id: button
     anchors.fill: parent
     bar: root.bar
     text: root.activeIcon
     labelText: root.activeTemp
-    slotSize: root.activeTemp !== "" ? -1 : Style.bar.statusSlot
-    fixedWidth: root.activeTemp !== "" ? -1 : (vertical ? -1 : slotSize)
+    slotSize: Style.bar.statusSlot
+    fixedWidth: vertical ? -1
+      : (root.activeTemp !== ""
+        ? Math.ceil(canvasSize + tempMetrics.width + Style.space(4) + scaledHorizontalMargin * 2)
+        : slotSize)
     tooltipText: ""
 
     onPressed: function(b) {
