@@ -15,6 +15,9 @@ test("smhiForecastUrl builds SNOW1g v1 URL and rounds coordinates to 6 decimals"
   )
   assert.equal(Model.smhiForecastUrl(95, 15), "")
   assert.equal(Model.smhiForecastUrl("bad", 15), "")
+  assert.equal(Model.smhiForecastUrl(null, null), "")
+  assert.equal(Model.smhiForecastUrl("", ""), "")
+  assert.equal(Model.smhiForecastUrl(false, true), "")
 })
 
 test("parseSmhiReport parses SNOW1g flat data objects and filters 9999 sentinels", () => {
@@ -93,16 +96,18 @@ test("smhiCurrentCondition picks nearest time step, computes wind chill and sola
 })
 
 test("smhiForecastDays groups future days and picks noon symbol and min/max temps", () => {
+  // Build local-time instants so the test is independent of the runner's TZ.
+  const localIso = (y, m, d, h) => new Date(y, m - 1, d, h, 0, 0).toISOString()
   const parsed = Model.parseSmhiReport({
-    createdTime: "2026-11-28T16:00:00Z",
+    createdTime: localIso(2026, 11, 28, 17),
     timeSeries: [
-      { time: "2026-11-28T18:00:00Z", data: { air_temperature: 0.0, symbol_code: 1 } },
-      { time: "2026-11-29T05:00:00Z", data: { air_temperature: -4.2, symbol_code: 6 } },
-      { time: "2026-11-29T11:00:00Z", data: { air_temperature: 2.6, symbol_code: 3 } },
-      { time: "2026-11-29T20:00:00Z", data: { air_temperature: -1.1, symbol_code: 18 } },
-      { time: "2026-11-30T11:00:00Z", data: { air_temperature: 5.1, symbol_code: 19 } },
-      { time: "2026-12-01T11:00:00Z", data: { air_temperature: 1.4, symbol_code: 25 } },
-      { time: "2026-12-02T11:00:00Z", data: { air_temperature: 0.0, symbol_code: 1 } }
+      { time: localIso(2026, 11, 28, 19), data: { air_temperature: 0.0, symbol_code: 1 } },
+      { time: localIso(2026, 11, 29, 6), data: { air_temperature: -4.2, symbol_code: 6 } },
+      { time: localIso(2026, 11, 29, 12), data: { air_temperature: 2.6, symbol_code: 3 } },
+      { time: localIso(2026, 11, 29, 21), data: { air_temperature: -1.1, symbol_code: 18 } },
+      { time: localIso(2026, 11, 30, 12), data: { air_temperature: 5.1, symbol_code: 19 } },
+      { time: localIso(2026, 12, 1, 12), data: { air_temperature: 1.4, symbol_code: 25 } },
+      { time: localIso(2026, 12, 2, 12), data: { air_temperature: 0.0, symbol_code: 1 } }
     ]
   })
 
@@ -177,4 +182,50 @@ test("UI safety: neutralizes markup-shaped inputs, control characters, and bound
   const resp = Model.splitCurlResponse('{"error":"out of bounds"}\n404')
   assert.equal(resp.status, 404)
   assert.equal(resp.body, '{"error":"out of bounds"}')
+  assert.deepEqual(Model.splitCurlResponse("503"), { status: 503, body: "" })
+  assert.deepEqual(Model.splitCurlResponse("not-a-status"), { status: 0, body: "" })
+})
+
+test("numeric and coordinate guards reject null, blanks, booleans, and partial coords", () => {
+  for (const bad of [null, undefined, "", "   ", false, true, [], {}, "59abc"]) {
+    assert.equal(Model.roundCoordinate(bad), null)
+    assert.equal(Model.cleanNumber(bad), null)
+  }
+  assert.equal(Model.roundCoordinate(0), 0)
+  assert.equal(Model.cleanNumber(0), 0)
+  assert.equal(Model.isNightAt(new Date("2026-11-28T16:45:00Z"), null, null), false)
+
+  // Geocoding skips entries with null coordinates instead of coercing to (0, 0)
+  const geo = Model.parseGeocodingResults(JSON.stringify({
+    results: [
+      { name: "NullIsland", latitude: null, longitude: null },
+      { name: "Uppsala", admin1: "Uppsala", country: "Sweden", latitude: 59.8586, longitude: 17.6389 }
+    ]
+  }))
+  assert.equal(geo.length, 1)
+  assert.equal(geo[0].name, "Uppsala")
+
+  // Partial coordinates are not valid and unnamed partial state counts as auto-location
+  assert.equal(Model.hasValidCoordinates({ name: "", latitude: 59.33, longitude: null }), false)
+  assert.equal(Model.isAutoLocation({ name: "", latitude: 59.33, longitude: null }), true)
+  assert.equal(Model.isAutoLocation({ name: "Stockholm", latitude: null, longitude: null }), false)
+
+  const committed = Model.locationCommit("Uppsala", geo, 0)
+  assert.equal(committed.latitude, 59.8586)
+  assert.deepEqual(Model.locationCommit("   ", geo, 0), { name: "", latitude: null, longitude: null })
+})
+
+test("apparentTemperatureC is continuous at 20C and computes heat index when hot and humid", () => {
+  assert.equal(Model.apparentTemperatureC(19.9, 5.0, 50), 19.9)
+  assert.equal(Model.apparentTemperatureC(20.0, 5.0, 50), 20.0)
+  assert.ok(Model.apparentTemperatureC(30.0, 1.0, 70) > 33)
+  assert.equal(Model.apparentTemperatureC(null, 5.0, 50), null)
+})
+
+test("formatNotificationBody prevents placeholder injection and handles missing wind", () => {
+  const safe = Model.formatNotificationBody("%1 · %2 · Wind %3", "City %2 %3", "5°C", "3 m/s", "Clear sky")
+  assert.equal(safe, "City %2 %3 · 5°C · Wind 3 m/s · Clear sky")
+
+  const noWind = Model.formatNotificationBody("%1 · %2 · Wind %3", "Stockholm", "5°C", "", "Cloudy")
+  assert.equal(noWind, "Stockholm · 5°C · Cloudy")
 })

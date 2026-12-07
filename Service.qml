@@ -22,13 +22,14 @@ Item {
   property bool autoRefresh: true
   property int refreshMinutes: 15
 
+  property bool locationFileLoaded: false
   property var configuredLocationState: ({ name: "", latitude: null, longitude: null })
   readonly property string configuredLocation: configuredLocationState.name
   property var detectedLocationState: ({ name: "", latitude: null, longitude: null })
   property bool detectingLocation: false
 
   readonly property bool autoLocation: Model.isAutoLocation(configuredLocationState)
-  onAutoLocationChanged: if (autoLocation) detectLocation()
+  onAutoLocationChanged: if (locationFileLoaded && autoLocation) detectLocation()
 
   readonly property var locationState: Model.effectiveLocation(configuredLocationState, detectedLocationState)
   readonly property bool hasCoordinates: Model.hasValidCoordinates(locationState)
@@ -42,10 +43,21 @@ Item {
   property int smhiRetries: 0
   property int smhiFetchGen: 0
   property int smhiActiveGen: 0
+  property int namedResolveGen: 0
+  property int namedResolveActiveGen: 0
   property bool savingLocation: false
   property bool savingLocationQueryStarted: false
+  property var pendingLocationSaveCmd: null
 
   signal locationSaveFinished()
+
+  function ensureFallbackIcon() {
+    if (label === "") label = ""
+  }
+
+  function onInitialLocationLoaded() {
+    if (autoLocation) detectLocation()
+  }
 
   function configure(nextAutoRefresh, nextRefreshMinutes) {
     var ar = nextAutoRefresh !== false
@@ -93,6 +105,7 @@ Item {
   function clearLocation() {
     savingLocation = false
     savingLocationQueryStarted = false
+    configuredLocationState = { name: "", latitude: null, longitude: null }
     persistLocation("", null, null)
   }
 
@@ -105,12 +118,20 @@ Item {
   }
 
   function persistLocation(name, latitude, longitude) {
+    var cmd
     if (name && latitude !== null && longitude !== null)
-      locationSaveProc.command = ["omarchy-weather-location", "--set", name, latitude + "," + longitude]
+      cmd = ["omarchy-weather-location", "--set", name, latitude + "," + longitude]
     else if (name)
-      locationSaveProc.command = ["omarchy-weather-location", "--set", name]
+      cmd = ["omarchy-weather-location", "--set", name]
     else
-      locationSaveProc.command = ["omarchy-weather-location", "--clear"]
+      cmd = ["omarchy-weather-location", "--clear"]
+
+    if (locationSaveProc.running) {
+      pendingLocationSaveCmd = cmd
+      return
+    }
+    pendingLocationSaveCmd = null
+    locationSaveProc.command = cmd
     locationSaveProc.running = true
   }
 
@@ -122,20 +143,43 @@ Item {
 
   function resolveNamedLocation(name) {
     var query = Model.sanitizeText(name, 80)
-    if (query.length < 2 || namedResolveProc.running) return
-    namedResolveProc.command = [
+    if (query.length < 2) {
+      errorKey = "error.unavailable"
+      ensureFallbackIcon()
+      finishSavingLocation()
+      return
+    }
+    namedResolveGen++
+    var gen = namedResolveGen
+    var cmd = [
       "curl", "-fsS",
       "--max-time", "5",
       "--max-filesize", "65536",
       "-A", service.userAgent,
       "https://geocoding-api.open-meteo.com/v1/search?name=" + encodeURIComponent(query) + "&count=1&language=en&format=json"
     ]
-    namedResolveProc.running = true
+    if (namedResolveProc.running) {
+      namedResolveProc.running = false
+      Qt.callLater(function() {
+        if (gen !== service.namedResolveGen) return
+        service.namedResolveActiveGen = gen
+        namedResolveProc.command = cmd
+        namedResolveProc.running = true
+      })
+    } else {
+      namedResolveActiveGen = gen
+      namedResolveProc.command = cmd
+      namedResolveProc.running = true
+    }
   }
 
   function fetchSmhi(force) {
     var url = Model.smhiForecastUrl(locationState.latitude, locationState.longitude)
-    if (!url) return
+    if (!url) {
+      fetchInFlight = false
+      finishSavingLocation()
+      return
+    }
     if (smhiProc.running && !force) return
     errorKey = ""
     fetchInFlight = true
@@ -167,6 +211,8 @@ Item {
   function scheduleSmhiRetry() {
     if (smhiRetries >= 3) {
       if (!smhiReport) errorKey = "error.unavailable"
+      ensureFallbackIcon()
+      finishSavingLocation()
       return
     }
     smhiRetries++
@@ -179,6 +225,9 @@ Item {
     smhiRetryTimer.stop()
     smhiFetchGen++
     smhiProc.running = false
+    fetchInFlight = false
+    smhiReport = null
+    errorKey = ""
     if (hasCoordinates) {
       Qt.callLater(function() { refresh(true) })
     } else if (locationState.name !== "") {
@@ -192,14 +241,24 @@ Item {
     watchChanges: true
     printErrors: false
     onFileChanged: reload()
-    onLoaded: service.configuredLocationState = Model.parseLocationFile(text())
-    onLoadFailed: service.configuredLocationState = Model.parseLocationFile("")
+    onLoaded: {
+      var firstLoad = !service.locationFileLoaded
+      service.locationFileLoaded = true
+      service.configuredLocationState = Model.parseLocationFile(text())
+      if (firstLoad) service.onInitialLocationLoaded()
+    }
+    onLoadFailed: {
+      var firstLoad = !service.locationFileLoaded
+      service.locationFileLoaded = true
+      service.configuredLocationState = Model.parseLocationFile("")
+      if (firstLoad) service.onInitialLocationLoaded()
+    }
   }
 
   Timer {
     interval: 1500
     running: true
-    onTriggered: locationFile.reload()
+    onTriggered: if (!service.locationFileLoaded) locationFile.reload()
   }
 
   Process {
@@ -214,7 +273,7 @@ Item {
           service.smhiReport = null
           service.errorKey = "error.outOfCoverage"
           service.smhiRetries = 0
-          if (service.label === "") service.label = ""
+          service.ensureFallbackIcon()
           service.finishSavingLocation()
           return
         }
@@ -249,6 +308,7 @@ Item {
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
+        if (service.namedResolveActiveGen !== service.namedResolveGen) return
         var matches = Model.parseGeocodingResults(text)
         if (matches.length > 0) {
           var first = matches[0]
@@ -259,6 +319,7 @@ Item {
           }
         } else {
           service.errorKey = "error.unavailable"
+          service.ensureFallbackIcon()
           service.finishSavingLocation()
         }
       }
@@ -268,13 +329,34 @@ Item {
   Process {
     id: locationSaveProc
     onExited: function(exitCode) {
-      if (exitCode !== 0 || !service.savingLocation) return
+      if (service.pendingLocationSaveCmd) {
+        var nextCmd = service.pendingLocationSaveCmd
+        service.pendingLocationSaveCmd = null
+        Qt.callLater(function() {
+          locationSaveProc.command = nextCmd
+          locationSaveProc.running = true
+        })
+        return
+      }
+      if (exitCode !== 0) {
+        if (service.savingLocation) {
+          service.savingLocation = false
+          service.savingLocationQueryStarted = false
+          service.errorKey = "error.unavailable"
+          service.ensureFallbackIcon()
+          service.locationSaveFinished()
+        }
+        locationFile.reload()
+        return
+      }
       locationFile.reload()
+      if (!service.savingLocation) return
       if (!service.savingLocationQueryStarted) {
         service.savingLocationQueryStarted = true
         service.smhiRetries = 0
         service.smhiFetchGen++
         smhiProc.running = false
+        service.fetchInFlight = false
         Qt.callLater(function() { service.refresh(true) })
       }
     }
@@ -289,26 +371,36 @@ Item {
         service.detectingLocation = false
         var detected = Model.parseLocationFile(text)
         var key = Model.locationKey(detected)
-        if (key !== "" && key !== service.locationKey)
+        if (key !== "" && key !== service.locationKey) {
           service.detectedLocationState = detected
-        else if (service.hasCoordinates)
+        } else if (service.hasCoordinates) {
           service.refresh(false)
+        } else if (service.autoLocation) {
+          service.errorKey = "error.unavailable"
+          service.ensureFallbackIcon()
+        }
       }
     }
   }
 
   readonly property bool online: Networking.connectivity === NetworkConnectivity.Full
-  onOnlineChanged: if (online && autoRefresh) refreshTimer.restart()
+  onOnlineChanged: {
+    if (online && autoRefresh && locationFileLoaded) {
+      refreshTimer.restart()
+      if (autoLocation) detectLocation()
+      else refresh(false)
+    }
+  }
 
   Timer {
     id: refreshTimer
     interval: service.refreshMinutes * 60 * 1000
-    running: service.autoRefresh
+    running: service.autoRefresh && service.locationFileLoaded
     repeat: true
-    triggeredOnStart: true
+    triggeredOnStart: false
     onTriggered: {
       if (service.autoLocation) service.detectLocation()
-      service.refresh(false)
+      else service.refresh(false)
     }
   }
 }

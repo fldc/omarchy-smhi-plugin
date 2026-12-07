@@ -12,6 +12,13 @@ Column {
 
   spacing: Style.space(12)
 
+  TextMetrics {
+    id: autoLabelMetrics
+    font.family: panelRoot.uiFont
+    font.pixelSize: Style.font.bodySmall
+    text: strings.t("settings.autoButton")
+  }
+
   // ---- Location section ----
   Column {
     width: parent.width
@@ -55,7 +62,7 @@ Column {
 
       TextField {
         id: locationField
-        width: parent.width - autoBtn.implicitWidth - Style.space(8)
+        width: parent.width - autoBtn.width - Style.space(8)
         enabled: !panelRoot.savingLocation
         placeholderText: strings.t("searchCity")
         foreground: panelRoot.fgColor
@@ -87,6 +94,7 @@ Column {
       Button {
         id: autoBtn
         anchors.verticalCenter: parent.verticalCenter
+        width: Math.max(implicitWidth, Math.ceil(autoLabelMetrics.width) + horizontalPadding * 2 + Style.space(4))
         bordered: true
         text: panelRoot.savingLocation ? "" : strings.t("settings.autoButton")
         iconText: panelRoot.savingLocation ? "󰦖" : ""
@@ -128,11 +136,14 @@ Column {
             spacing: Style.space(8)
 
             Text {
+              id: suggestionName
               textFormat: Text.PlainText
               text: modelData.name
               color: index === panelRoot.suggestionIndex ? Style.hoverStateColor(panelRoot.fgColor, Commons.Color.accent) : panelRoot.fgColor
               font.family: panelRoot.uiFont
               font.pixelSize: Style.font.body
+              width: Math.min(implicitWidth, Math.max(Style.space(60), suggestionRow.width * 0.65))
+              elide: Text.ElideRight
             }
             Text {
               textFormat: Text.PlainText
@@ -142,6 +153,7 @@ Column {
               font.family: panelRoot.uiFont
               font.pixelSize: Style.font.bodySmall
               anchors.verticalCenter: parent.verticalCenter
+              width: Math.max(0, suggestionRow.width - suggestionName.width - suggestionRow.spacing)
               elide: Text.ElideRight
             }
           }
@@ -288,12 +300,14 @@ Column {
       fontFamily: panelRoot.uiFont
       fontSize: Style.font.bodySmall
       value: String(panelRoot.refreshMinutes)
-      options: [
-        { value: "5", label: "5m" },
-        { value: "15", label: "15m" },
-        { value: "30", label: "30m" },
-        { value: "60", label: "60m" }
-      ]
+      options: {
+        var presets = [5, 15, 30, 60]
+        if (presets.indexOf(panelRoot.refreshMinutes) === -1) {
+          presets.push(panelRoot.refreshMinutes)
+          presets.sort(function(a, b) { return a - b })
+        }
+        return presets.map(function(m) { return { value: String(m), label: m + "m" } })
+      }
       onChanged: function(v) {
         var mins = parseInt(v, 10)
         if (!isNaN(mins)) panelRoot.setBarSetting("refreshMinutes", mins)
@@ -331,6 +345,7 @@ Column {
       anchors.verticalCenter: parent.verticalCenter
       bordered: true
       iconText: "󰑐"
+      iconSpinning: panelRoot.fetchInFlight && !Style.reduceMotion
       text: strings.t("settings.refreshNow")
       foreground: panelRoot.fgColor
       fontFamily: panelRoot.uiFont

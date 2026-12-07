@@ -20,18 +20,28 @@ function sanitizeText(value, maxLength) {
   return s
 }
 
+function parseFiniteNumber(value) {
+  if (typeof value === "number") return isFinite(value) ? value : null
+  if (typeof value === "string") {
+    var trimmed = value.replace(/^\s+|\s+$/g, "")
+    if (trimmed === "") return null
+    var n = Number(trimmed)
+    return isFinite(n) ? n : null
+  }
+  return null
+}
+
 function cleanNumber(value) {
-  if (value === undefined || value === null || value === "") return null
-  var n = Number(value)
-  if (!isFinite(n)) return null
+  var n = parseFiniteNumber(value)
+  if (n === null) return null
   // SMHI SNOW1g uses 9999 as the missing-value sentinel.
   if (n >= SENTINEL_MISSING || n <= -SENTINEL_MISSING) return null
   return n
 }
 
 function roundCoordinate(value) {
-  var n = Number(value)
-  if (!isFinite(n)) return null
+  var n = parseFiniteNumber(value)
+  if (n === null) return null
   return Math.round(n * 1000000) / 1000000
 }
 
@@ -44,14 +54,14 @@ function parseLocationFile(raw) {
     var data = JSON.parse(String(raw || ""))
     if (!data || typeof data !== "object") return unset
 
-    var latitude = parseFloat(data.latitude)
-    var longitude = parseFloat(data.longitude)
-    var hasCoordinates = isFinite(latitude) && isFinite(longitude)
+    var latitude = roundCoordinate(data.latitude)
+    var longitude = roundCoordinate(data.longitude)
+    var hasCoordinates = latitude !== null && longitude !== null
       && Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180
     return {
       name: typeof data.name === "string" ? sanitizeText(data.name, 80) : "",
-      latitude: hasCoordinates ? roundCoordinate(latitude) : null,
-      longitude: hasCoordinates ? roundCoordinate(longitude) : null
+      latitude: hasCoordinates ? latitude : null,
+      longitude: hasCoordinates ? longitude : null
     }
   } catch (e) {
     return unset
@@ -60,7 +70,7 @@ function parseLocationFile(raw) {
 
 function isAutoLocation(state) {
   var s = state || {}
-  return String(s.name || "") === "" && (s.latitude === null || s.latitude === undefined)
+  return sanitizeText(s.name, 80) === "" && !hasValidCoordinates(s)
 }
 
 function effectiveLocation(configured, detected) {
@@ -69,9 +79,9 @@ function effectiveLocation(configured, detected) {
 
 function hasValidCoordinates(state) {
   if (!state) return false
-  var lat = parseFloat(String(state.latitude))
-  var lon = parseFloat(String(state.longitude))
-  return isFinite(lat) && isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180
+  var lat = roundCoordinate(state.latitude)
+  var lon = roundCoordinate(state.longitude)
+  return lat !== null && lon !== null && Math.abs(lat) <= 90 && Math.abs(lon) <= 180
 }
 
 function locationKey(state) {
@@ -214,9 +224,14 @@ function parseSmhiReport(raw) {
 
     if (entries.length === 0) return null
 
-    var coords = payload.geometry && Array.isArray(payload.geometry.coordinates) && payload.geometry.coordinates.length >= 2
-      ? [roundCoordinate(payload.geometry.coordinates[0]), roundCoordinate(payload.geometry.coordinates[1])]
-      : null
+    var coords = null
+    if (payload.geometry && Array.isArray(payload.geometry.coordinates) && payload.geometry.coordinates.length >= 2) {
+      var geoLon = roundCoordinate(payload.geometry.coordinates[0])
+      var geoLat = roundCoordinate(payload.geometry.coordinates[1])
+      if (geoLon !== null && geoLat !== null && Math.abs(geoLat) <= 90 && Math.abs(geoLon) <= 180) {
+        coords = [geoLon, geoLat]
+      }
+    }
 
     return {
       createdTime: typeof payload.createdTime === "string" ? sanitizeText(payload.createdTime, 40) : "",
@@ -248,9 +263,10 @@ function splitCurlResponse(raw) {
 // Returns true when the sun is below the horizon (-0.833 deg accounts for refraction).
 function isNightAt(date, latitude, longitude) {
   var d = date instanceof Date ? date : new Date(date)
-  var lat = Number(latitude)
-  var lon = Number(longitude)
-  if (isNaN(d.getTime()) || !isFinite(lat) || !isFinite(lon)) return false
+  var lat = parseFiniteNumber(latitude)
+  var lon = parseFiniteNumber(longitude)
+  if (isNaN(d.getTime()) || lat === null || lon === null) return false
+  if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return false
 
   var startOfYear = Date.UTC(d.getUTCFullYear(), 0, 1)
   var dayOfYear = Math.floor((d.getTime() - startOfYear) / 86400000) + 1
@@ -286,23 +302,36 @@ function isNightAt(date, latitude, longitude) {
 // Compute "feels like" temperature in Celsius from air_temperature (C),
 // wind_speed (m/s), and relative_humidity (%).
 function apparentTemperatureC(tempC, windSpeedMs, humidityPct) {
-  if (tempC === null || tempC === undefined || !isFinite(tempC)) return null
-  var ws = windSpeedMs !== null && windSpeedMs !== undefined && isFinite(windSpeedMs) ? windSpeedMs : 0
+  var t = parseFiniteNumber(tempC)
+  if (t === null) return null
+  var wsRaw = parseFiniteNumber(windSpeedMs)
+  var ws = wsRaw !== null && wsRaw >= 0 ? wsRaw : 0
   var vKmh = ws * 3.6
 
   // Wind chill (Osczevski-Bluestein / SMHI standard)
-  if (tempC <= 10 && vKmh >= 4.8) {
+  if (t <= 10 && vKmh >= 4.8) {
     var vPow = Math.pow(vKmh, 0.16)
-    return 13.12 + 0.6215 * tempC - 11.37 * vPow + 0.3965 * tempC * vPow
+    return 13.12 + 0.6215 * t - 11.37 * vPow + 0.3965 * t * vPow
   }
 
-  // Steadman apparent temperature for warm conditions
-  if (tempC >= 20 && humidityPct !== null && humidityPct !== undefined && isFinite(humidityPct)) {
-    var vaporPressure = (humidityPct / 100) * 6.105 * Math.exp((17.27 * tempC) / (237.7 + tempC))
-    return tempC + 0.33 * vaporPressure - 0.70 * ws - 4.0
+  // NOAA Rothfusz heat index for warm, humid conditions (continuous at 26.7°C / 40% RH)
+  var rh = parseFiniteNumber(humidityPct)
+  if (t >= 26.7 && rh !== null && rh >= 40) {
+    var tf = t * 9 / 5 + 32
+    var hiF = -42.379
+      + 2.04901523 * tf
+      + 10.14333127 * rh
+      - 0.22475541 * tf * rh
+      - 0.00683783 * tf * tf
+      - 0.05481717 * rh * rh
+      + 0.00122874 * tf * tf * rh
+      + 0.00085282 * tf * rh * rh
+      - 0.00000199 * tf * tf * rh * rh
+    var hiC = (hiF - 32) * 5 / 9
+    return Math.max(t, hiC)
   }
 
-  return tempC
+  return t
 }
 
 function roundedTemp(value) {
@@ -345,16 +374,32 @@ function formatPrecipitation(mm, fmt) {
   return displayNumber(fmt)(rounded, 1) + " mm/h"
 }
 
+function formatNotificationBody(template, location, temp, wind, condition) {
+  var loc = sanitizeText(location, 60)
+  var t = sanitizeText(temp, 20)
+  var w = sanitizeText(wind, 30)
+  var cond = sanitizeText(condition, 60)
+  var body = ""
+  if (w !== "" && typeof template === "string" && template.indexOf("%1") !== -1) {
+    var values = { "1": loc, "2": t, "3": w }
+    body = template.replace(/%([1-3])/g, function(_, idx) {
+      return values[idx] !== undefined ? values[idx] : ""
+    })
+  } else {
+    var parts = []
+    if (loc) parts.push(loc)
+    if (t) parts.push(t)
+    body = parts.join(" · ")
+  }
+  if (cond !== "") body = body !== "" ? (body + " · " + cond) : cond
+  return body
+}
+
 function normalizedUnit(value) {
   return String(value || "").replace(/^\s+|\s+$/g, "").toLowerCase()
 }
 
-function localeUsesImperial(localeName) {
-  var name = String(localeName || "").replace(".", "_")
-  return /^en[_-]US($|[_.-])/.test(name) || /^en[_-]LR($|[_.-])/.test(name) || /^my($|[_.-])/.test(name)
-}
-
-function shouldUseImperial(unitOverride, localeName) {
+function shouldUseImperial(unitOverride) {
   var unit = normalizedUnit(unitOverride)
   if (unit === "imperial") return true
   if (unit === "metric") return false
@@ -410,11 +455,13 @@ function smhiCurrentCondition(parsedReport, nowDate, latitude, longitude) {
     }
   }
 
-  var lat = latitude !== null && latitude !== undefined && isFinite(Number(latitude))
-    ? Number(latitude)
+  var parsedLat = parseFiniteNumber(latitude)
+  var parsedLon = parseFiniteNumber(longitude)
+  var lat = parsedLat !== null && Math.abs(parsedLat) <= 90
+    ? parsedLat
     : (parsedReport.coordinates ? parsedReport.coordinates[1] : 59.33)
-  var lon = longitude !== null && longitude !== undefined && isFinite(Number(longitude))
-    ? Number(longitude)
+  var lon = parsedLon !== null && Math.abs(parsedLon) <= 180
+    ? parsedLon
     : (parsedReport.coordinates ? parsedReport.coordinates[0] : 18.07)
 
   var feelsC = apparentTemperatureC(best.air_temperature, best.wind_speed, best.relative_humidity)
@@ -567,8 +614,8 @@ if (typeof module !== "undefined") {
     formatTemp: formatTemp,
     formatWind: formatWind,
     formatPrecipitation: formatPrecipitation,
+    formatNotificationBody: formatNotificationBody,
     normalizedUnit: normalizedUnit,
-    localeUsesImperial: localeUsesImperial,
     shouldUseImperial: shouldUseImperial,
     localDateKey: localDateKey,
     localTimeHHMM: localTimeHHMM,

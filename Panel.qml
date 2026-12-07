@@ -13,7 +13,6 @@ Panel {
   manageIpc: false
 
   property var anchorItem: null
-  property bool openedFromHotkey: false
   property var hostWidget: null
   readonly property var barIdentity: hostWidget || root
 
@@ -40,6 +39,7 @@ Panel {
   // `omarchy-bar set` persists to shell.json and hot-reloads root.settings.
   property var settingOverrides: ({})
   property var pendingSettingWrites: []
+  property string activeSettingWriteKey: ""
 
   function effectiveSetting(key, fallback) {
     if (settingOverrides && key in settingOverrides) return settingOverrides[key]
@@ -59,7 +59,7 @@ Panel {
 
   readonly property bool showTemperature: effectiveSetting("showTemperature", false) === true
   readonly property string unitSetting: Model.normalizedUnit(effectiveSetting("unit", "metric")) === "imperial" ? "imperial" : "metric"
-  readonly property bool useImperial: Model.shouldUseImperial(unitSetting, Qt.locale().name)
+  readonly property bool useImperial: Model.shouldUseImperial(unitSetting)
   readonly property bool autoRefresh: effectiveSetting("autoRefresh", true) !== false
   readonly property int refreshMinutes: Math.max(5, Math.min(180, parseInt(effectiveSetting("refreshMinutes", 15), 10) || 15))
 
@@ -89,6 +89,7 @@ Panel {
     if (settingSaveProc.running || pendingSettingWrites.length === 0) return
     var next = pendingSettingWrites[0]
     pendingSettingWrites = pendingSettingWrites.slice(1)
+    activeSettingWriteKey = next.key
     settingSaveProc.command = [
       "omarchy-bar", "set", "fredrik.smhi-weather",
       next.key, JSON.stringify(next.value), "--json"
@@ -120,7 +121,6 @@ Panel {
   }
 
   function open() {
-    openedFromHotkey = false
     if (service) service.touchNow()
     root.controller.show()
     if (service) {
@@ -130,13 +130,7 @@ Panel {
   }
 
   function openFromHotkey() {
-    openedFromHotkey = true
-    if (service) service.touchNow()
-    root.controller.show()
-    if (service) {
-      service.reloadLocation()
-      service.refresh(false)
-    }
+    open()
   }
 
   function close() {
@@ -161,7 +155,9 @@ Panel {
 
   // Per-panel settings & location search UI state.
   property bool settingsOpen: false
+  property bool pendingFocusLocation: false
   readonly property bool savingLocation: service ? service.savingLocation : false
+  readonly property bool fetchInFlight: service ? service.fetchInFlight : false
   readonly property bool autoLocation: service ? service.autoLocation : true
   property var locationSuggestions: []
   property int suggestionIndex: 0
@@ -218,18 +214,19 @@ Panel {
 
   function notifyCurrentWeather() {
     if (!current) {
-      notifyProc.command = ["omarchy-notification-send", i18n.t("title"), i18n.t("status.unavailable")]
+      notifyProc.command = ["omarchy-notification-send", "--body-text", i18n.t("status.unavailable"), i18n.t("title")]
       notifyProc.running = true
       return
     }
-    var loc = Model.sanitizeText(reportLocation || i18n.t("title"), 60)
     var temp = formatTemp(useImperial ? current.tempFRounded : current.tempCRounded)
-    var summary = i18n.t("notification.body")
-      .arg(loc)
-      .arg(temp)
-      .arg(reportWind)
-    if (reportCondition !== "") summary = summary + " · " + reportCondition
-    notifyProc.command = ["omarchy-notification-send", i18n.t("title"), summary]
+    var summary = Model.formatNotificationBody(
+      i18n.t("notification.body"),
+      reportLocation || i18n.t("title"),
+      temp,
+      reportWind,
+      reportCondition
+    )
+    notifyProc.command = ["omarchy-notification-send", "--body-text", summary, i18n.t("title")]
     notifyProc.running = true
   }
 
@@ -238,26 +235,35 @@ Panel {
     return panel.loadedContent ? panel.loadedContent.locationField : null
   }
 
+  function syncLocationField() {
+    if (!settingsOpen) return
+    var locationField = root.locationInput()
+    if (!locationField) return
+    locationField.text = root.configuredLocation
+    if (pendingFocusLocation) {
+      pendingFocusLocation = false
+      locationField.selectAll()
+      locationField.forceActiveFocus()
+    }
+  }
+
   function openSettings(focusLocation) {
     settingsOpen = true
     locationSuggestions = []
     suggestionIndex = 0
-    Qt.callLater(function() {
-      var locationField = root.locationInput()
-      if (!locationField) return
-      locationField.text = root.configuredLocation
-      if (focusLocation) {
-        locationField.selectAll()
-        locationField.forceActiveFocus()
-      }
-    })
+    geocodePendingQuery = ""
+    pendingFocusLocation = focusLocation === true
+    panel.ensureContent()
+    Qt.callLater(root.syncLocationField)
   }
 
   function closeSettings() {
     settingsOpen = false
+    pendingFocusLocation = false
     locationSuggestions = []
+    geocodePendingQuery = ""
     geocodeDebounce.stop()
-    Qt.callLater(function() { if (panel.loadedContent) panel.loadedContent.forceActiveFocus() })
+    Qt.callLater(function() { if (root.opened && panel.loadedContent) panel.loadedContent.forceActiveFocus() })
   }
 
   function toggleSettings() {
@@ -268,12 +274,15 @@ Panel {
   function clearSuggestions() {
     locationSuggestions = []
     suggestionIndex = 0
+    geocodePendingQuery = ""
   }
 
   function commitLocation() {
     var locationField = root.locationInput()
     if (!locationField) return
     var location = Model.locationCommit(locationField.text, locationSuggestions, suggestionIndex)
+    geocodePendingQuery = ""
+    geocodeDebounce.stop()
     if (location.name === "") {
       clearLocation()
       return
@@ -284,6 +293,8 @@ Panel {
 
   function clearLocation() {
     locationSuggestions = []
+    geocodePendingQuery = ""
+    geocodeDebounce.stop()
     var locationField = root.locationInput()
     if (locationField) locationField.text = ""
     if (service) service.clearLocation()
@@ -292,6 +303,8 @@ Panel {
   function pickSuggestion(suggestion) {
     if (!suggestion) return
     locationSuggestions = []
+    geocodePendingQuery = ""
+    geocodeDebounce.stop()
     var locationField = root.locationInput()
     if (locationField) locationField.text = suggestion.name
     if (service) service.setLocation(suggestion.name, suggestion.latitude, suggestion.longitude)
@@ -304,8 +317,9 @@ Panel {
   function requestGeocode() {
     var locationField = root.locationInput()
     var query = locationField ? locationField.text.trim() : ""
-    if (query.length < 2 || query === root.configuredLocation) {
+    if (!settingsOpen || query.length < 2 || query === root.configuredLocation) {
       locationSuggestions = []
+      geocodePendingQuery = ""
       return
     }
     geocodePendingQuery = query
@@ -313,6 +327,7 @@ Panel {
   }
 
   function startGeocode() {
+    if (!settingsOpen || geocodePendingQuery === "") return
     geocodeActiveQuery = geocodePendingQuery
     geocodeProc.command = [
       "curl", "-fsS",
@@ -329,9 +344,18 @@ Panel {
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
-        root.locationSuggestions = root.settingsOpen ? Model.parseGeocodingResults(text) : []
-        root.suggestionIndex = 0
-        if (root.geocodePendingQuery !== root.geocodeActiveQuery) Qt.callLater(root.startGeocode)
+        var field = root.locationInput()
+        var currentQuery = field ? field.text.trim() : ""
+        if (root.settingsOpen && currentQuery === root.geocodeActiveQuery && root.geocodeActiveQuery !== "") {
+          root.locationSuggestions = Model.parseGeocodingResults(text)
+          root.suggestionIndex = 0
+        } else if (!root.settingsOpen || currentQuery.length < 2) {
+          root.locationSuggestions = []
+          root.suggestionIndex = 0
+        }
+        if (root.settingsOpen && root.geocodePendingQuery !== "" && root.geocodePendingQuery !== root.geocodeActiveQuery) {
+          Qt.callLater(root.startGeocode)
+        }
       }
     }
   }
@@ -344,7 +368,25 @@ Panel {
 
   Process {
     id: settingSaveProc
-    onExited: Qt.callLater(root.flushNextSettingWrite)
+    onExited: function(exitCode) {
+      var finishedKey = root.activeSettingWriteKey
+      root.activeSettingWriteKey = ""
+      if (exitCode !== 0 && finishedKey !== "") {
+        var hasPending = false
+        for (var i = 0; i < root.pendingSettingWrites.length; i++) {
+          if (root.pendingSettingWrites[i].key === finishedKey) {
+            hasPending = true
+            break
+          }
+        }
+        if (!hasPending && root.settingOverrides && finishedKey in root.settingOverrides) {
+          var next = Object.assign({}, root.settingOverrides)
+          delete next[finishedKey]
+          root.settingOverrides = next
+        }
+      }
+      Qt.callLater(root.flushNextSettingWrite)
+    }
   }
 
   Process {
@@ -369,8 +411,12 @@ Panel {
     owner: root.barIdentity
     bar: root.bar
     open: root.opened
+    popoutSwitching: root.popoutSwitching
+    popoutSwitchClosing: root.popoutSwitchClosing
     centerOnBar: false
-    focusTarget: panel.loadedContent
+    focusTarget: root.settingsOpen && panel.loadedContent && panel.loadedContent.locationField
+      ? panel.loadedContent.locationField
+      : panel.loadedContent
     contentWidth: panel.fittedContentWidth(Style.space(496))
     contentHeight: panel.fittedContentHeight(panel.loadedContentHeight)
 

@@ -27,8 +27,12 @@ Item {
 
     // ---- Hero row: big icon + temp + condition on the left; location and stats stacked on the right.
     Item {
+      id: heroRow
       width: parent.width
       height: Math.max(heroLeft.implicitHeight, heroRight.implicitHeight)
+
+      readonly property real rightColumnWidth: Math.max(weatherStats.implicitWidth, Style.space(170))
+      readonly property real leftColumnMaxWidth: Math.max(Style.space(140), width - rightColumnWidth - Style.space(48))
 
       Row {
         id: heroLeft
@@ -83,7 +87,7 @@ Item {
             color: Qt.darker(panelRoot.fgColor, 1.45)
             font.family: panelRoot.uiFont
             font.pixelSize: Style.font.bodySmall
-            width: Math.min(implicitWidth, Style.space(165))
+            width: Math.min(implicitWidth, Math.max(Style.space(80), heroRow.leftColumnMaxWidth - heroIcon.implicitWidth - Style.space(14)))
             elide: Text.ElideRight
           }
         }
@@ -91,7 +95,8 @@ Item {
 
       Column {
         id: heroRight
-        width: Math.max(weatherStats.implicitWidth, Math.min(locationDisplayRow.implicitWidth, Style.space(195)))
+        readonly property real locationNeededWidth: locationPin.implicitWidth + Style.space(6) + locationText.implicitWidth + settingsToggleBtn.implicitWidth + Style.space(4)
+        width: Math.max(weatherStats.implicitWidth, Math.min(locationNeededWidth, Style.space(195)))
         anchors.right: parent.right
         anchors.rightMargin: Style.space(20)
         anchors.verticalCenter: parent.verticalCenter
@@ -110,6 +115,7 @@ Item {
           }
 
           Text {
+            id: locationPin
             textFormat: Text.PlainText
             text: ""
             color: Qt.darker(panelRoot.fgColor, 1.4)
@@ -118,13 +124,18 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
           }
           Text {
+            id: locationText
             textFormat: Text.PlainText
             text: (panelRoot.reportLocation || "").toUpperCase()
             color: Qt.darker(panelRoot.fgColor, 1.4)
             font.family: panelRoot.uiFont
             font.pixelSize: Style.font.body
             font.letterSpacing: 1
-            width: Math.min(implicitWidth, Style.space(170))
+            // Reserve room on the right so the top-right settings gear never overlaps the city name.
+            width: Math.min(
+              implicitWidth,
+              Math.max(Style.space(60), heroRight.width - locationPin.implicitWidth - Style.space(6) - settingsToggleBtn.implicitWidth - Style.space(4))
+            )
             elide: Text.ElideRight
             anchors.verticalCenter: parent.verticalCenter
           }
@@ -133,7 +144,7 @@ Item {
         Row {
           id: weatherStats
           visible: !!panelRoot.current
-          spacing: Style.space(28)
+          spacing: Style.space(22)
 
           Column {
             spacing: Style.space(5)
@@ -221,59 +232,72 @@ Item {
     Item {
       visible: panelRoot.forecastDays.length > 0
       width: parent.width
-      height: forecastRow.height
+      height: forecastRow.implicitHeight
 
       Row {
         id: forecastRow
-        anchors.horizontalCenter: parent.horizontalCenter
-        spacing: Style.space(44)
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.leftMargin: Style.space(16)
+        anchors.rightMargin: Style.space(16)
 
         Repeater {
           model: panelRoot.forecastDays
 
-          Row {
+          Item {
+            id: dayCell
             required property var modelData
             required property int index
-            spacing: Style.space(10)
+            width: panelRoot.forecastDays.length > 0 ? forecastRow.width / panelRoot.forecastDays.length : 0
+            height: dayContent.implicitHeight
 
-            Text {
-              textFormat: Text.PlainText
-              anchors.verticalCenter: parent.verticalCenter
-              text: panelRoot.dayIcon(modelData)
-              color: panelRoot.fgColor
-              font.family: panelRoot.uiFont
-              font.pixelSize: Style.font.display
-            }
-
-            Column {
-              anchors.verticalCenter: parent.verticalCenter
-              spacing: Style.space(2)
+            Row {
+              id: dayContent
+              anchors.horizontalCenter: parent.horizontalCenter
+              spacing: Style.space(10)
 
               Text {
+                id: dayIconText
                 textFormat: Text.PlainText
-                text: panelRoot.dayName(modelData.date).toUpperCase()
-                color: Qt.darker(panelRoot.fgColor, 1.4)
+                anchors.verticalCenter: parent.verticalCenter
+                text: panelRoot.dayIcon(dayCell.modelData)
+                color: panelRoot.fgColor
                 font.family: panelRoot.uiFont
-                font.pixelSize: Style.font.caption
-                font.letterSpacing: 1
+                font.pixelSize: Style.font.display
               }
 
-              Row {
-                spacing: Style.space(6)
+              Column {
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: Style.space(2)
 
                 Text {
                   textFormat: Text.PlainText
-                  text: panelRoot.bareTempForDay(modelData, "max")
-                  color: panelRoot.fgColor
+                  text: panelRoot.dayName(dayCell.modelData.date).toUpperCase()
+                  color: Qt.darker(panelRoot.fgColor, 1.4)
                   font.family: panelRoot.uiFont
-                  font.pixelSize: Style.font.body
+                  font.pixelSize: Style.font.caption
+                  font.letterSpacing: 1
+                  width: Math.min(implicitWidth, Math.max(Style.space(48), dayCell.width - dayIconText.implicitWidth - Style.space(18)))
+                  elide: Text.ElideRight
                 }
-                Text {
-                  textFormat: Text.PlainText
-                  text: panelRoot.bareTempForDay(modelData, "min")
-                  color: Qt.darker(panelRoot.fgColor, 1.5)
-                  font.family: panelRoot.uiFont
-                  font.pixelSize: Style.font.body
+
+                Row {
+                  spacing: Style.space(6)
+
+                  Text {
+                    textFormat: Text.PlainText
+                    text: panelRoot.bareTempForDay(dayCell.modelData, "max")
+                    color: panelRoot.fgColor
+                    font.family: panelRoot.uiFont
+                    font.pixelSize: Style.font.body
+                  }
+                  Text {
+                    textFormat: Text.PlainText
+                    text: panelRoot.bareTempForDay(dayCell.modelData, "min")
+                    color: Qt.darker(panelRoot.fgColor, 1.5)
+                    font.family: panelRoot.uiFont
+                    font.pixelSize: Style.font.body
+                  }
                 }
               }
             }
@@ -286,12 +310,13 @@ Item {
     Item {
       visible: !!panelRoot.current
       width: parent.width
-      height: footerLeft.implicitHeight
+      height: Math.max(footerLeft.implicitHeight, footerRight.implicitHeight)
 
       Row {
         id: footerLeft
         anchors.left: parent.left
         anchors.leftMargin: Style.space(16)
+        anchors.verticalCenter: parent.verticalCenter
         spacing: Style.space(12)
 
         Text {
@@ -314,8 +339,10 @@ Item {
       }
 
       Text {
+        id: footerRight
         anchors.right: parent.right
         anchors.rightMargin: Style.space(20)
+        anchors.verticalCenter: parent.verticalCenter
         textFormat: Text.PlainText
         text: cardContent.formatPlaceholder("sourceUpdated", panelRoot.reportUpdated) || "SMHI SNOW1g"
         color: Qt.darker(panelRoot.fgColor, 1.6)
@@ -353,6 +380,7 @@ Item {
     Loader {
       id: settingsLoader
       width: parent.width
+      onLoaded: cardContent.panelRoot.syncLocationField()
       Component.onCompleted: setSource(Qt.resolvedUrl("SettingsView.qml"), {
         panelRoot: cardContent.panelRoot,
         strings: cardContent.strings

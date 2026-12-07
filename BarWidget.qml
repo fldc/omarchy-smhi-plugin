@@ -26,8 +26,8 @@ BarWidget {
     if ("hostWidget" in target) target.hostWidget = root
   }
 
-  function refresh() {
-    if (panelLoader.item && panelLoader.item.refresh) panelLoader.item.refresh()
+  function refresh(force) {
+    if (panelLoader.item && panelLoader.item.refresh) panelLoader.item.refresh(force !== false)
   }
 
   function togglePanel() {
@@ -69,13 +69,6 @@ BarWidget {
     }
   }
 
-  TextMetrics {
-    id: tempMetrics
-    font.family: button.fontFamily
-    font.pixelSize: button.fontSize
-    text: root.activeTemp
-  }
-
   BarIconButton {
     id: button
     anchors.fill: parent
@@ -83,10 +76,6 @@ BarWidget {
     text: root.activeIcon
     labelText: root.activeTemp
     slotSize: Style.bar.statusSlot
-    fixedWidth: vertical ? -1
-      : (root.activeTemp !== ""
-        ? Math.ceil(canvasSize + tempMetrics.width + Style.space(4) + scaledHorizontalMargin * 2)
-        : slotSize)
     tooltipText: ""
 
     onPressed: function(b) {
