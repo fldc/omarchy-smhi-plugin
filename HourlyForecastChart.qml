@@ -267,7 +267,7 @@ Column {
           ctx.restore()
 
           // 3. Precipitation bars
-          var barW = Math.max(4, Math.min(10, chartRoot.slotWidth * 0.58))
+          var barW = Math.max(4, Math.min(12, chartRoot.slotWidth * 0.54))
           ctx.save()
           for (var b = 0; b < items.length; b++) {
             var pVal = items[b].precipRounded

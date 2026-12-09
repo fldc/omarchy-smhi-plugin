@@ -427,7 +427,7 @@ Panel {
     focusTarget: root.settingsOpen && panel.loadedContent && panel.loadedContent.locationField
       ? panel.loadedContent.locationField
       : panel.loadedContent
-    contentWidth: panel.fittedContentWidth(Style.space(496))
+    contentWidth: panel.fittedContentWidth(Style.space(580))
     contentHeight: panel.fittedContentHeight(panel.loadedContentHeight)
 
     content: PanelKeyCatcher {
