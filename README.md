@@ -1,5 +1,3 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
-
 # SMHI Weather
 
 An Omarchy shell bar widget, shared service, and forecast panel powered by SMHI's **new SNOW1g v1** meteorological point forecast API (`https://opendata-download-metfcst.smhi.se/api/category/snow1g/version/1/...`).
