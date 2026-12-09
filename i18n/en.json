@@ -5,6 +5,7 @@
   "humid": "HUMID",
   "gust": "Gust %1",
   "precip": "Precip %1",
+  "next24Hours": "NEXT 24 HOURS",
   "sourceUpdated": "SMHI · %1",
   "fetching": "Fetching SMHI forecast…",
   "searchCity": "Search city",

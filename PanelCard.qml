@@ -219,7 +219,24 @@ Item {
       font.italic: true
     }
 
-    // ---- Divider between current conditions and forecast.
+    // ---- Divider between current conditions and 24-hour forecast.
+    Rectangle {
+      visible: panelRoot.hourlyForecast.length >= 2
+      width: parent.width
+      height: Style.spacing.hairline
+      color: panelRoot.fgColor
+      opacity: 0.12
+    }
+
+    // ---- Next 24 hours temperature curve, precipitation bars, and hourly icons.
+    HourlyForecastChart {
+      visible: panelRoot.hourlyForecast.length >= 2
+      width: parent.width
+      panelRoot: cardContent.panelRoot
+      strings: cardContent.strings
+    }
+
+    // ---- Divider between hourly and 3-day forecast.
     Rectangle {
       visible: panelRoot.forecastDays.length > 0
       width: parent.width

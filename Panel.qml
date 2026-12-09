@@ -168,6 +168,7 @@ Panel {
   readonly property string errorKey: service ? service.errorKey : ""
   readonly property string configuredLocation: service ? service.configuredLocation : ""
   readonly property var current: service ? service.current : null
+  readonly property var hourlyForecast: service ? service.hourlyForecast : []
   readonly property var forecastDays: service ? service.forecastDays : []
 
   readonly property string reportLocation: service ? service.reportLocation : ""
@@ -206,6 +207,15 @@ Panel {
 
   function bareTempForDay(day, kind) {
     return Model.bareTempForDay(day, kind, useImperial, Commons.I18n.formatNumber)
+  }
+
+  function conditionText(symbolCode) {
+    var key = Model.conditionKeyForSmhiCode(symbolCode)
+    return key ? i18n.t(key) : ""
+  }
+
+  function formatWind(speedMs) {
+    return Model.formatWind(speedMs, useImperial, Commons.I18n.formatNumber)
   }
 
   function dayIcon(day) {

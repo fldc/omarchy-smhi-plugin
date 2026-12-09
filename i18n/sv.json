@@ -5,6 +5,7 @@
   "humid": "FUKT",
   "gust": "Byvind %1",
   "precip": "Nederbörd %1",
+  "next24Hours": "KOMMANDE 24 TIMMAR",
   "sourceUpdated": "SMHI · %1",
   "fetching": "Hämtar prognos från SMHI…",
   "searchCity": "Sök ort",

@@ -41,6 +41,7 @@ Item {
   readonly property string locationKey: Model.locationKey(locationState)
 
   readonly property var current: Model.smhiCurrentCondition(smhiReport, now, locationState.latitude, locationState.longitude)
+  readonly property var hourlyForecast: Model.smhiHourlyForecast(smhiReport, now, locationState.latitude, locationState.longitude, 24)
   readonly property var forecastDays: Model.smhiForecastDays(smhiReport, Model.localDateKey(now), 3)
   readonly property string reportLocation: configuredLocation || (autoLocation ? detectedLocationState.name : "")
   readonly property string reportUpdated: smhiReport ? Model.localTimeHHMM(smhiReport.createdTime) : ""

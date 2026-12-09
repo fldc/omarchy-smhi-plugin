@@ -494,6 +494,186 @@ function smhiCurrentCondition(parsedReport, nowDate, latitude, longitude) {
   }
 }
 
+// Extract the next `maxHours` (default 24) forecast entries starting from the
+// entry closest to `nowDate`, with solar day/night icons and hourly precip.
+function smhiHourlyForecast(parsedReport, nowDate, latitude, longitude, maxHours) {
+  if (!parsedReport || !parsedReport.entries || parsedReport.entries.length === 0) return []
+  var count = maxHours && maxHours > 0 ? Math.min(maxHours, 48) : 24
+  var now = nowDate instanceof Date ? nowDate : new Date()
+  var nowMs = now.getTime()
+
+  var startIdx = 0
+  var bestDiff = Math.abs(parsedReport.entries[0].timestampMs - nowMs)
+  for (var i = 1; i < parsedReport.entries.length; i++) {
+    var diff = Math.abs(parsedReport.entries[i].timestampMs - nowMs)
+    if (diff < bestDiff) {
+      bestDiff = diff
+      startIdx = i
+    }
+  }
+
+  var parsedLat = parseFiniteNumber(latitude)
+  var parsedLon = parseFiniteNumber(longitude)
+  var lat = parsedLat !== null && Math.abs(parsedLat) <= 90
+    ? parsedLat
+    : (parsedReport.coordinates ? parsedReport.coordinates[1] : 59.33)
+  var lon = parsedLon !== null && Math.abs(parsedLon) <= 180
+    ? parsedLon
+    : (parsedReport.coordinates ? parsedReport.coordinates[0] : 18.07)
+
+  var result = []
+  var endIdx = Math.min(parsedReport.entries.length, startIdx + count)
+  for (var j = startIdx; j < endIdx; j++) {
+    var entry = parsedReport.entries[j]
+    var d = new Date(entry.timestampMs)
+    var night = isNightAt(d, lat, lon)
+    var precipRaw = entry.precipitation_rate_mm_h !== null
+      ? entry.precipitation_rate_mm_h
+      : (entry.precipitation_amount_mean !== null ? entry.precipitation_amount_mean : 0)
+    if (!isFinite(precipRaw) || precipRaw < 0) precipRaw = 0
+    var precipRounded = Math.round(precipRaw * 10) / 10
+
+    result.push({
+      time: entry.time,
+      timestampMs: entry.timestampMs,
+      hourLabel: pad2(d.getHours()),
+      timeLabel: pad2(d.getHours()) + ":" + pad2(d.getMinutes()),
+      tempC: entry.air_temperature,
+      tempF: celsiusToFahrenheit(entry.air_temperature),
+      tempCRounded: roundedTemp(entry.air_temperature),
+      tempFRounded: roundedTemp(celsiusToFahrenheit(entry.air_temperature)),
+      precipMm: precipRaw,
+      precipRounded: precipRounded,
+      windSpeedMs: entry.wind_speed,
+      symbolCode: entry.symbol_code,
+      isNight: night,
+      icon: iconForSmhiCode(entry.symbol_code, night)
+    })
+  }
+  return result
+}
+
+// Compute clean Y-axis temperature ticks (3-4 gridlines) covering `temps`.
+function computeTempScale(temps) {
+  var valid = []
+  if (Array.isArray(temps)) {
+    for (var i = 0; i < temps.length; i++) {
+      var n = parseFiniteNumber(temps[i])
+      if (n !== null) valid.push(n)
+    }
+  }
+  if (valid.length === 0) {
+    return { min: 0, max: 10, step: 5, ticks: [0, 5, 10] }
+  }
+
+  var minVal = valid[0]
+  var maxVal = valid[0]
+  for (var j = 1; j < valid.length; j++) {
+    if (valid[j] < minVal) minVal = valid[j]
+    if (valid[j] > maxVal) maxVal = valid[j]
+  }
+
+  var steps = [1, 2, 5, 10, 20, 50]
+  var chosenStep = 50
+  var lo = 0
+  var hi = 100
+
+  for (var s = 0; s < steps.length; s++) {
+    var step = steps[s]
+    var pad = step >= 5 ? 0.4 : 0.25
+    var candLo = Math.floor((minVal - pad) / step) * step
+    var candHi = Math.ceil((maxVal + pad) / step) * step
+    if (candHi - candLo < 2 * step) {
+      var needed = 2 * step - (candHi - candLo)
+      var down = Math.floor(needed / (2 * step)) * step
+      candLo -= down
+      candHi += needed - down
+    }
+    var intervals = Math.round((candHi - candLo) / step)
+    if (intervals <= 3 || s === steps.length - 1) {
+      chosenStep = step
+      lo = candLo
+      hi = candHi
+      break
+    }
+  }
+
+  var ticks = []
+  var tickCount = Math.round((hi - lo) / chosenStep)
+  for (var t = 0; t <= tickCount; t++) {
+    ticks.push(lo + t * chosenStep)
+  }
+  return { min: lo, max: hi, step: chosenStep, ticks: ticks }
+}
+
+// Reference maximum (in mm) for scaling precipitation bar heights so light
+// drizzle doesn't fill the chart while heavy rain stays bounded.
+function computePrecipScaleMax(hourly) {
+  var maxP = 0
+  if (Array.isArray(hourly)) {
+    for (var i = 0; i < hourly.length; i++) {
+      var p = hourly[i] && parseFiniteNumber(hourly[i].precipRounded)
+      if (p !== null && p > maxP) maxP = p
+    }
+  }
+  return Math.max(1.0, maxP)
+}
+
+// Compute Fritsch-Carlson monotone cubic Bezier control points for a series of
+// {x, y} points (ordered by increasing x) so the curve is smooth without overshoot.
+function computeSplineSegments(points) {
+  if (!Array.isArray(points) || points.length < 2) return []
+  var n = points.length
+  var d = []
+  var h = []
+  for (var i = 0; i < n - 1; i++) {
+    var dx = points[i + 1].x - points[i].x
+    h.push(dx)
+    d.push(dx !== 0 ? (points[i + 1].y - points[i].y) / dx : 0)
+  }
+
+  var m = new Array(n)
+  m[0] = d[0]
+  m[n - 1] = d[n - 2]
+  for (var j = 1; j < n - 1; j++) {
+    if (d[j - 1] * d[j] <= 0) {
+      m[j] = 0
+    } else {
+      m[j] = (d[j - 1] + d[j]) / 2
+    }
+  }
+
+  for (var k = 0; k < n - 1; k++) {
+    if (d[k] === 0) {
+      m[k] = 0
+      m[k + 1] = 0
+    } else {
+      var alpha = m[k] / d[k]
+      var beta = m[k + 1] / d[k]
+      var magSq = alpha * alpha + beta * beta
+      if (magSq > 9) {
+        var tau = 3 / Math.sqrt(magSq)
+        m[k] = tau * alpha * d[k]
+        m[k + 1] = tau * beta * d[k]
+      }
+    }
+  }
+
+  var segments = []
+  for (var s = 0; s < n - 1; s++) {
+    var step = h[s] / 3
+    segments.push({
+      cp1x: points[s].x + step,
+      cp1y: points[s].y + m[s] * step,
+      cp2x: points[s + 1].x - step,
+      cp2y: points[s + 1].y - m[s + 1] * step,
+      x: points[s + 1].x,
+      y: points[s + 1].y
+    })
+  }
+  return segments
+}
+
 // Group SMHI timeSeries into future local calendar days (default 3 days).
 // Representative icon is the entry closest to 12:00 local time.
 function smhiForecastDays(parsedReport, todayString, maxDays) {
@@ -630,6 +810,10 @@ if (typeof module !== "undefined") {
     isFutureForecastDate: isFutureForecastDate,
     dayName: dayName,
     smhiCurrentCondition: smhiCurrentCondition,
+    smhiHourlyForecast: smhiHourlyForecast,
+    computeTempScale: computeTempScale,
+    computePrecipScaleMax: computePrecipScaleMax,
+    computeSplineSegments: computeSplineSegments,
     smhiForecastDays: smhiForecastDays,
     bareTempForDay: bareTempForDay,
     iconForSmhiCode: iconForSmhiCode,

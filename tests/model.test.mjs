@@ -249,3 +249,82 @@ test("canApplyNamedResolve only allows results matching an active unresolved nam
   assert.equal(Model.canApplyNamedResolve(unresolvedStockholm, "   "), false)
   assert.equal(Model.canApplyNamedResolve(null, "Stockholm"), false)
 })
+
+test("smhiHourlyForecast extracts 24 hours from nearest entry with day/night icons and precip", () => {
+  const baseMs = Date.UTC(2026, 5, 21, 7, 0, 0) // June 21 summer solstice
+  const series = Array.from({ length: 30 }, (_, i) => ({
+    time: new Date(baseMs + i * 3600000).toISOString(),
+    data: {
+      air_temperature: 10 + Math.sin(i / 4) * 5,
+      wind_speed: 3.2,
+      precipitation_amount_mean: i === 2 ? 0.74 : (i === 3 ? 0.04 : 0),
+      symbol_code: i === 2 ? 18 : 1
+    }
+  }))
+  const parsed = Model.parseSmhiReport({
+    createdTime: series[0].time,
+    geometry: { type: "Point", coordinates: [18.07, 59.33] },
+    timeSeries: series
+  })
+
+  // Start near index 2 (09:00 UTC = daytime in Stockholm in June)
+  const now = new Date(baseMs + 2 * 3600000 + 10 * 60000)
+  const hourly = Model.smhiHourlyForecast(parsed, now, 59.33, 18.07, 24)
+  assert.equal(hourly.length, 24)
+  assert.equal(hourly[0].time, series[2].time)
+  assert.equal(hourly[0].precipRounded, 0.7)
+  assert.equal(hourly[0].icon, "")
+  // 0.04 rounds to 0.0 so no spurious bar is drawn
+  assert.equal(hourly[1].precipRounded, 0)
+  assert.equal(hourly[1].isNight, false)
+  assert.equal(hourly[1].icon, "")
+  assert.match(hourly[0].hourLabel, /^\d{2}$/)
+  assert.match(hourly[0].timeLabel, /^\d{2}:\d{2}$/)
+  assert.equal(Math.round(hourly[0].tempF), Math.round(hourly[0].tempC * 9 / 5 + 32))
+
+  // Empty report returns empty array
+  assert.deepEqual(Model.smhiHourlyForecast(null, now, 59.33, 18.07, 24), [])
+})
+
+test("computeTempScale picks clean 3-4 tick intervals across diverse ranges", () => {
+  const mild = Model.computeTempScale([6.5, 10.2, 13.8, 11.0])
+  assert.deepEqual(mild.ticks, [5, 10, 15])
+  assert.equal(mild.min, 5)
+  assert.equal(mild.max, 15)
+
+  const flatCold = Model.computeTempScale([-0.9, -0.7, -0.6, -0.8])
+  assert.ok(flatCold.ticks.length >= 3 && flatCold.ticks.length <= 4)
+  assert.ok(flatCold.min <= -0.9 && flatCold.max >= -0.6)
+
+  const wideF = Model.computeTempScale([32, 45, 58, 41])
+  assert.ok(wideF.ticks.length >= 3 && wideF.ticks.length <= 4)
+  assert.ok(wideF.min <= 32 && wideF.max >= 58)
+
+  const fallback = Model.computeTempScale([])
+  assert.deepEqual(fallback.ticks, [0, 5, 10])
+})
+
+test("computePrecipScaleMax and computeSplineSegments preserve bounds and monotonicity", () => {
+  assert.equal(Model.computePrecipScaleMax([{ precipRounded: 0 }, { precipRounded: 0.4 }]), 1.0)
+  assert.equal(Model.computePrecipScaleMax([{ precipRounded: 3.2 }, { precipRounded: 0.5 }]), 3.2)
+
+  // Flat plateau followed by step must not overshoot above 10 or below 0
+  const pts = [
+    { x: 0, y: 10 },
+    { x: 10, y: 10 },
+    { x: 20, y: 0 },
+    { x: 30, y: 0 }
+  ]
+  const segs = Model.computeSplineSegments(pts)
+  assert.equal(segs.length, 3)
+  for (const seg of segs) {
+    assert.ok(seg.cp1y >= 0 && seg.cp1y <= 10)
+    assert.ok(seg.cp2y >= 0 && seg.cp2y <= 10)
+  }
+  assert.deepEqual(Model.computeSplineSegments([{ x: 0, y: 0 }]), [])
+
+  const en = JSON.parse(fs.readFileSync(path.resolve("i18n/en.json"), "utf8"))
+  const sv = JSON.parse(fs.readFileSync(path.resolve("i18n/sv.json"), "utf8"))
+  assert.ok(typeof en.next24Hours === "string" && en.next24Hours.length > 0)
+  assert.ok(typeof sv.next24Hours === "string" && sv.next24Hours.length > 0)
+})
