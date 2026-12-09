@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "id": "fredrik.smhi-weather",
+  "id": "fldc.smhi-weather",
   "name": "SMHI Weather",
   "version": "1.0.0",
-  "author": "fredrik",
+  "author": "fldc",
   "description": "Weather pill and forecast panel powered by SMHI's SNOW1g API",
   "kinds": [
     "service",

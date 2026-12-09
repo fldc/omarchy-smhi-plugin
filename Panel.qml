@@ -8,8 +8,8 @@ import "Model.js" as Model
 
 Panel {
   id: root
-  moduleName: "fredrik.smhi-weather"
-  ipcTarget: "fredrik.smhi-weather"
+  moduleName: "fldc.smhi-weather"
+  ipcTarget: root.moduleName
   manageIpc: false
 
   property var anchorItem: null
@@ -23,7 +23,7 @@ Panel {
   // Prefer the shell-managed shared service so multi-monitor setups poll SMHI
   // once and stay in sync. Fall back to a local instance in standalone previews.
   readonly property var sharedService: root.bar && root.bar.shell && typeof root.bar.shell.serviceFor === "function"
-    ? root.bar.shell.serviceFor("fredrik.smhi-weather")
+    ? root.bar.shell.serviceFor(root.moduleName)
     : null
 
   Loader {
@@ -91,7 +91,7 @@ Panel {
     pendingSettingWrites = pendingSettingWrites.slice(1)
     activeSettingWriteKey = next.key
     settingSaveProc.command = [
-      "omarchy-bar", "set", "fredrik.smhi-weather",
+      "omarchy-bar", "set", root.moduleName,
       next.key, JSON.stringify(next.value), "--json"
     ]
     settingSaveProc.running = true

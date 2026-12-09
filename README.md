@@ -1,6 +1,6 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
-# SMHI Weather (`fredrik.smhi-weather`)
+# SMHI Weather
 
 An Omarchy shell bar widget, shared service, and forecast panel powered by SMHI's **new SNOW1g v1** meteorological point forecast API (`https://opendata-download-metfcst.smhi.se/api/category/snow1g/version/1/...`).
 
@@ -26,10 +26,10 @@ Exposed via `barWidget.schema` in `manifest.json`:
 
 ## Keybinding
 
-To replace Omarchy's default `SUPER + CTRL + ALT + W` weather shortcut in `~/.config/hypr/bindings.lua`:
+To replace Omarchy's default weather shortcut, add this binding to `~/.config/hypr/bindings.lua` and replace `PLUGIN_ID` with the `id` from [manifest.json](manifest.json).
 
 ```lua
-o.rebind("SUPER + CTRL + ALT + W", "Toggle SMHI weather", { panel = "fredrik.smhi-weather" })
+o.rebind("SUPER + CTRL + ALT + W", "Toggle SMHI weather", { panel = "PLUGIN_ID" })
 ```
 
 ## Testing

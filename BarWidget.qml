@@ -4,7 +4,7 @@ import qs.Ui
 
 BarWidget {
   id: root
-  moduleName: "fredrik.smhi-weather"
+  moduleName: "fldc.smhi-weather"
 
   // Optional overrides for previewing states (e.g. `omarchy agent look plugin --set label=`).
   property string label: ""
