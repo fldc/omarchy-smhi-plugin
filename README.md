@@ -2,7 +2,27 @@
 
 An Omarchy shell bar widget, shared service, and forecast panel powered by SMHI's **new SNOW1g v1** meteorological point forecast API (`https://opendata-download-metfcst.smhi.se/api/category/snow1g/version/1/...`).
 
-![SMHI Weather preview](assets/screenshot.png)
+![SMHI Weather widget and forecast panel](preview.png)
+
+## Install
+
+Requires Omarchy with shell plugin support and `curl`.
+
+```bash
+omarchy plugin add https://github.com/fldc/omarchy-smhi-plugin.git --enable
+```
+
+Click the weather widget to open the forecast, middle-click to refresh, or right-click for a current-conditions notification. Use the gear in the panel to set a location, change units, or turn off automatic refresh.
+
+The plugin fetches forecasts from SMHI, sends city searches to Open-Meteo, and uses `geo.omarchy.org` for IP-based location when no location is set. Changing or clearing the location in the panel updates Omarchy's shared weather location.
+
+## Remove
+
+Run the plugin remover and select **SMHI Weather**.
+
+```bash
+omarchy plugin remove
+```
 
 ## Features
 
