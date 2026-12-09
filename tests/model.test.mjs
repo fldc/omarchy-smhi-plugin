@@ -229,3 +229,23 @@ test("formatNotificationBody prevents placeholder injection and handles missing 
   const noWind = Model.formatNotificationBody("%1 · %2 · Wind %3", "Stockholm", "5°C", "", "Cloudy")
   assert.equal(noWind, "Stockholm · 5°C · Cloudy")
 })
+
+test("canApplyNamedResolve only allows results matching an active unresolved named location", () => {
+  const unresolvedStockholm = { name: "Stockholm", latitude: null, longitude: null }
+  assert.equal(Model.canApplyNamedResolve(unresolvedStockholm, "Stockholm"), true)
+  assert.equal(Model.canApplyNamedResolve({ name: "  Stockholm  ", latitude: null, longitude: null }, "Stockholm"), true)
+  assert.equal(Model.canApplyNamedResolve({ name: "Stockholm", latitude: 59.33, longitude: null }, "Stockholm"), true)
+
+  // Reject once coordinates are already present (same or different location)
+  assert.equal(Model.canApplyNamedResolve({ name: "Stockholm", latitude: 59.3293, longitude: 18.0686 }, "Stockholm"), false)
+  assert.equal(Model.canApplyNamedResolve({ name: "Malmö", latitude: 55.605, longitude: 13.0038 }, "Stockholm"), false)
+
+  // Reject cleared / auto-location state
+  assert.equal(Model.canApplyNamedResolve({ name: "", latitude: null, longitude: null }, "Stockholm"), false)
+
+  // Reject when active location changed to another name or expected target is empty
+  assert.equal(Model.canApplyNamedResolve({ name: "Uppsala", latitude: null, longitude: null }, "Stockholm"), false)
+  assert.equal(Model.canApplyNamedResolve(unresolvedStockholm, ""), false)
+  assert.equal(Model.canApplyNamedResolve(unresolvedStockholm, "   "), false)
+  assert.equal(Model.canApplyNamedResolve(null, "Stockholm"), false)
+})

@@ -92,6 +92,13 @@ function locationKey(state) {
   return sanitizeText(state.name, 80)
 }
 
+function canApplyNamedResolve(configuredState, expectedTargetKey) {
+  var expected = sanitizeText(expectedTargetKey, 80)
+  if (expected === "") return false
+  if (!configuredState || isAutoLocation(configuredState) || hasValidCoordinates(configuredState)) return false
+  return locationKey(configuredState) === expected
+}
+
 // Build the SMHI SNOW1g v1 point forecast URL. SMHI rejects coordinates with
 // more than 6 decimal places, so coordinates are rounded to 6 decimals.
 function smhiForecastUrl(latitude, longitude) {
@@ -602,6 +609,7 @@ if (typeof module !== "undefined") {
     effectiveLocation: effectiveLocation,
     hasValidCoordinates: hasValidCoordinates,
     locationKey: locationKey,
+    canApplyNamedResolve: canApplyNamedResolve,
     smhiForecastUrl: smhiForecastUrl,
     parseGeocodingResults: parseGeocodingResults,
     locationCommit: locationCommit,

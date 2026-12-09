@@ -29,7 +29,12 @@ Item {
   property bool detectingLocation: false
 
   readonly property bool autoLocation: Model.isAutoLocation(configuredLocationState)
-  onAutoLocationChanged: if (locationFileLoaded && autoLocation) detectLocation()
+  onAutoLocationChanged: {
+    if (autoLocation) {
+      cancelNamedResolve()
+      if (locationFileLoaded) detectLocation()
+    }
+  }
 
   readonly property var locationState: Model.effectiveLocation(configuredLocationState, detectedLocationState)
   readonly property bool hasCoordinates: Model.hasValidCoordinates(locationState)
@@ -45,6 +50,7 @@ Item {
   property int smhiActiveGen: 0
   property int namedResolveGen: 0
   property int namedResolveActiveGen: 0
+  property string namedResolveTargetKey: ""
   property bool savingLocation: false
   property bool savingLocationQueryStarted: false
   property var pendingLocationSaveCmd: null
@@ -85,13 +91,14 @@ Item {
     if (detectingLocation && !hasCoordinates) return
     if (!hasCoordinates) {
       if (autoLocation) detectLocation()
-      else if (locationState.name !== "") resolveNamedLocation(locationState.name)
+      else if (configuredLocation !== "") resolveNamedLocation(configuredLocation, force === true)
       return
     }
     fetchSmhi(force === true)
   }
 
   function setLocation(name, latitude, longitude) {
+    cancelNamedResolve()
     savingLocation = true
     savingLocationQueryStarted = false
     configuredLocationState = {
@@ -103,6 +110,7 @@ Item {
   }
 
   function clearLocation() {
+    cancelNamedResolve()
     savingLocation = false
     savingLocationQueryStarted = false
     configuredLocationState = { name: "", latitude: null, longitude: null }
@@ -141,16 +149,36 @@ Item {
     locationProc.running = true
   }
 
-  function resolveNamedLocation(name) {
+  function cancelNamedResolve() {
+    namedResolveGen++
+    namedResolveActiveGen = 0
+    namedResolveTargetKey = ""
+    namedResolveProc.running = false
+  }
+
+  function resolveNamedLocation(name, force) {
     var query = Model.sanitizeText(name, 80)
+    var targetKey = Model.locationKey(configuredLocationState)
+    if (!Model.canApplyNamedResolve(configuredLocationState, targetKey)) {
+      cancelNamedResolve()
+      return
+    }
     if (query.length < 2) {
+      cancelNamedResolve()
       errorKey = "error.unavailable"
       ensureFallbackIcon()
       finishSavingLocation()
       return
     }
+    if (namedResolveProc.running && force !== true && namedResolveTargetKey === targetKey
+        && namedResolveActiveGen === namedResolveGen && namedResolveActiveGen > 0) {
+      return
+    }
+    var wasRunning = namedResolveProc.running
+    cancelNamedResolve()
     namedResolveGen++
     var gen = namedResolveGen
+    namedResolveTargetKey = targetKey
     var cmd = [
       "curl", "-fsS",
       "--max-time", "5",
@@ -158,10 +186,10 @@ Item {
       "-A", service.userAgent,
       "https://geocoding-api.open-meteo.com/v1/search?name=" + encodeURIComponent(query) + "&count=1&language=en&format=json"
     ]
-    if (namedResolveProc.running) {
-      namedResolveProc.running = false
+    if (wasRunning) {
       Qt.callLater(function() {
         if (gen !== service.namedResolveGen) return
+        if (!Model.canApplyNamedResolve(service.configuredLocationState, targetKey)) return
         service.namedResolveActiveGen = gen
         namedResolveProc.command = cmd
         namedResolveProc.running = true
@@ -226,12 +254,19 @@ Item {
     smhiFetchGen++
     smhiProc.running = false
     fetchInFlight = false
+    cancelNamedResolve()
     smhiReport = null
     errorKey = ""
     if (hasCoordinates) {
       Qt.callLater(function() { refresh(true) })
-    } else if (locationState.name !== "") {
-      resolveNamedLocation(locationState.name)
+    } else if (!autoLocation && configuredLocation !== "") {
+      var targetName = configuredLocation
+      var targetKey = locationKey
+      Qt.callLater(function() {
+        if (Model.canApplyNamedResolve(service.configuredLocationState, targetKey)) {
+          service.resolveNamedLocation(targetName, true)
+        }
+      })
     }
   }
 
@@ -308,7 +343,11 @@ Item {
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
-        if (service.namedResolveActiveGen !== service.namedResolveGen) return
+        if (service.namedResolveActiveGen === 0 || service.namedResolveActiveGen !== service.namedResolveGen) return
+        var targetKey = service.namedResolveTargetKey
+        service.namedResolveActiveGen = 0
+        service.namedResolveTargetKey = ""
+        if (!Model.canApplyNamedResolve(service.configuredLocationState, targetKey)) return
         var matches = Model.parseGeocodingResults(text)
         if (matches.length > 0) {
           var first = matches[0]
@@ -371,9 +410,9 @@ Item {
         service.detectingLocation = false
         var detected = Model.parseLocationFile(text)
         var key = Model.locationKey(detected)
-        if (key !== "" && key !== service.locationKey) {
+        if (key !== "" && key !== Model.locationKey(service.detectedLocationState)) {
           service.detectedLocationState = detected
-        } else if (service.hasCoordinates) {
+        } else if (service.autoLocation && service.hasCoordinates) {
           service.refresh(false)
         } else if (service.autoLocation) {
           service.errorKey = "error.unavailable"
