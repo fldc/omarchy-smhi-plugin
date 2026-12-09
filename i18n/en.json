@@ -6,6 +6,7 @@
   "gust": "Gust %1",
   "precip": "Precip %1",
   "next24Hours": "NEXT 24 HOURS",
+  "next3Days": "NEXT 3 DAYS",
   "sourceUpdated": "SMHI · %1",
   "fetching": "Fetching SMHI forecast…",
   "searchCity": "Search city",

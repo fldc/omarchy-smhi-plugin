@@ -245,75 +245,97 @@ Item {
       opacity: 0.12
     }
 
-    // ---- 3-day forecast row.
-    Item {
+    // ---- 3-day forecast section.
+    Column {
       visible: panelRoot.forecastDays.length > 0
       width: parent.width
-      height: forecastRow.implicitHeight
+      spacing: Style.space(8)
 
-      Row {
-        id: forecastRow
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.leftMargin: Style.space(16)
-        anchors.rightMargin: Style.space(16)
+      Item {
+        width: parent.width
+        height: next3DaysHeader.implicitHeight
 
-        Repeater {
-          model: panelRoot.forecastDays
+        Text {
+          id: next3DaysHeader
+          anchors.left: parent.left
+          anchors.leftMargin: Style.space(16)
+          textFormat: Text.PlainText
+          text: strings.t("next3Days")
+          color: Qt.darker(panelRoot.fgColor, 1.45)
+          font.family: panelRoot.uiFont
+          font.pixelSize: Style.font.caption
+          font.letterSpacing: 1
+        }
+      }
 
-          Item {
-            id: dayCell
-            required property var modelData
-            required property int index
-            width: panelRoot.forecastDays.length > 0 ? forecastRow.width / panelRoot.forecastDays.length : 0
-            height: dayContent.implicitHeight
+      Item {
+        width: parent.width
+        height: forecastRow.implicitHeight
 
-            Row {
-              id: dayContent
-              anchors.horizontalCenter: parent.horizontalCenter
-              spacing: Style.space(10)
+        Row {
+          id: forecastRow
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.leftMargin: Style.space(16)
+          anchors.rightMargin: Style.space(16)
 
-              Text {
-                id: dayIconText
-                textFormat: Text.PlainText
-                anchors.verticalCenter: parent.verticalCenter
-                text: panelRoot.dayIcon(dayCell.modelData)
-                color: panelRoot.fgColor
-                font.family: panelRoot.uiFont
-                font.pixelSize: Style.font.display
-              }
+          Repeater {
+            model: panelRoot.forecastDays
 
-              Column {
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: Style.space(2)
+            Item {
+              id: dayCell
+              required property var modelData
+              required property int index
+              width: panelRoot.forecastDays.length > 0 ? forecastRow.width / panelRoot.forecastDays.length : 0
+              height: dayContent.implicitHeight
+
+              Row {
+                id: dayContent
+                anchors.horizontalCenter: parent.horizontalCenter
+                spacing: Style.space(10)
 
                 Text {
+                  id: dayIconText
                   textFormat: Text.PlainText
-                  text: panelRoot.dayName(dayCell.modelData.date).toUpperCase()
-                  color: Qt.darker(panelRoot.fgColor, 1.4)
+                  anchors.verticalCenter: parent.verticalCenter
+                  text: panelRoot.dayIcon(dayCell.modelData)
+                  color: panelRoot.fgColor
                   font.family: panelRoot.uiFont
-                  font.pixelSize: Style.font.caption
-                  font.letterSpacing: 1
-                  width: Math.min(implicitWidth, Math.max(Style.space(48), dayCell.width - dayIconText.implicitWidth - Style.space(18)))
-                  elide: Text.ElideRight
+                  font.pixelSize: Style.font.display
                 }
 
-                Row {
-                  spacing: Style.space(6)
+                Column {
+                  anchors.verticalCenter: parent.verticalCenter
+                  spacing: Style.space(2)
 
                   Text {
                     textFormat: Text.PlainText
-                    text: panelRoot.bareTempForDay(dayCell.modelData, "max")
-                    color: panelRoot.fgColor
+                    text: panelRoot.dayName(dayCell.modelData.date).toUpperCase()
+                    color: Qt.darker(panelRoot.fgColor, 1.4)
                     font.family: panelRoot.uiFont
-                    font.pixelSize: Style.font.body
+                    font.pixelSize: Style.font.caption
+                    font.letterSpacing: 1
+                    width: Math.min(implicitWidth, Math.max(Style.space(48), dayCell.width - dayIconText.implicitWidth - Style.space(18)))
+                    elide: Text.ElideRight
                   }
-                  Text {
-                    textFormat: Text.PlainText
-                    text: panelRoot.bareTempForDay(dayCell.modelData, "min")
-                    color: Qt.darker(panelRoot.fgColor, 1.5)
-                    font.family: panelRoot.uiFont
-                    font.pixelSize: Style.font.body
+
+                  Row {
+                    spacing: Style.space(6)
+
+                    Text {
+                      textFormat: Text.PlainText
+                      text: panelRoot.bareTempForDay(dayCell.modelData, "max")
+                      color: panelRoot.fgColor
+                      font.family: panelRoot.uiFont
+                      font.pixelSize: Style.font.body
+                    }
+                    Text {
+                      textFormat: Text.PlainText
+                      text: panelRoot.bareTempForDay(dayCell.modelData, "min")
+                      color: Qt.darker(panelRoot.fgColor, 1.5)
+                      font.family: panelRoot.uiFont
+                      font.pixelSize: Style.font.body
+                    }
                   }
                 }
               }

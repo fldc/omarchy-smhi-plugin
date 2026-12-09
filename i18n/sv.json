@@ -6,6 +6,7 @@
   "gust": "Byvind %1",
   "precip": "Nederbörd %1",
   "next24Hours": "KOMMANDE 24 TIMMAR",
+  "next3Days": "KOMMANDE 3 DAGAR",
   "sourceUpdated": "SMHI · %1",
   "fetching": "Hämtar prognos från SMHI…",
   "searchCity": "Sök ort",

@@ -327,4 +327,6 @@ test("computePrecipScaleMax and computeSplineSegments preserve bounds and monoto
   const sv = JSON.parse(fs.readFileSync(path.resolve("i18n/sv.json"), "utf8"))
   assert.ok(typeof en.next24Hours === "string" && en.next24Hours.length > 0)
   assert.ok(typeof sv.next24Hours === "string" && sv.next24Hours.length > 0)
+  assert.ok(typeof en.next3Days === "string" && en.next3Days.length > 0)
+  assert.ok(typeof sv.next3Days === "string" && sv.next3Days.length > 0)
 })
